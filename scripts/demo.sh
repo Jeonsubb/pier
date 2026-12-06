@@ -14,7 +14,8 @@ export PATH="$TOOLS_HOME/.local/share/solana/install/active_release/bin:$TOOLS_H
 command -v solana-test-validator >/dev/null || { echo "solana-test-validator를 찾지 못했습니다. PIER_TOOLS_HOME을 지정해 주세요."; exit 1; }
 
 RPC_URL="http://127.0.0.1:28899"
-LEDGER="$ROOT/test-ledger-28"
+# Relative on purpose: the node stores this path inside its snapshots.
+LEDGER="test-ledger-28"
 PROGRAM_ID="$(solana address -k target/deploy/pier-keypair.json)"
 RESET=""
 if [ "${1:-}" = "--reset" ] || [ ! -d "$LEDGER" ]; then RESET="--reset"; fi
@@ -34,8 +35,15 @@ else
   pids+=($!)
   for _ in $(seq 1 60); do
     solana -u "$RPC_URL" cluster-version >/dev/null 2>&1 && break
+    kill -0 "${pids[0]}" 2>/dev/null || break
     sleep 1
   done
+  if ! solana -u "$RPC_URL" cluster-version >/dev/null 2>&1; then
+    echo "로컬 노드가 켜지지 않았습니다. validator.log 마지막 줄:"
+    tail -3 "$ROOT/validator.log"
+    echo "데이터가 꼬였다면 ./scripts/demo.sh --reset 으로 다시 시작해 주세요."
+    exit 1
+  fi
 fi
 
 if [ -n "$RESET" ]; then
@@ -45,10 +53,14 @@ fi
 
 [ -d dist ] || npx vite build >/dev/null
 
-echo "계정 서버를 켭니다"
-npx tsx server/index.ts &
-pids+=($!)
-sleep 2
+if curl -s -m 2 http://127.0.0.1:8787/api/health >/dev/null 2>&1; then
+  echo "계정 서버가 이미 켜져 있습니다 (PID $(lsof -nP -iTCP:8787 -sTCP:LISTEN -t 2>/dev/null | head -1)). 코드를 바꿨다면 그 프로세스를 끄고 다시 실행해 주세요."
+else
+  echo "계정 서버를 켭니다"
+  node --import tsx server/index.ts &
+  pids+=($!)
+  sleep 2
+fi
 IP="$(ipconfig getifaddr en0 2>/dev/null || true)"
 cat <<MSG
 
