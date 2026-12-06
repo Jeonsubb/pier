@@ -1,0 +1,519 @@
+import { PublicKey } from "@solana/web3.js";
+import { ReportStatus, pda } from "../../sdk";
+import {
+  SolarSite,
+  dayBounds,
+  dayOf,
+  defaultSite,
+  expectedWh,
+  fetchIrradiance,
+  irradianceUrl,
+  nextDay,
+  revenueFor,
+  simulateMeter,
+} from "../../adapters/solar";
+import {
+  ShipProfile,
+  VoyageLeg,
+  defaultProfile,
+  expectedSavingKg,
+  legBounds,
+  reportedSavingKg,
+  savingValue,
+  simulateLeg,
+} from "../../adapters/ship";
+import {
+  PROGRAM_ID,
+  bytesOfHex,
+  clientFor,
+  connection,
+  giveTestWon,
+  nameOfWallet,
+  reader,
+  sha256Hex,
+  walletOf,
+  wonBalance,
+} from "./chain";
+import { day, metric, num, percentOfBps, period, won } from "./format";
+
+// ---------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------
+
+export type ReportView = {
+  key: PublicKey;
+  index: number;
+  start: number;
+  end: number;
+  metric: number;
+  reference: number;
+  deviationBps: number;
+  revenue: number;
+  investorAmount: number;
+  status: number;
+  dataUri: string;
+  dataHash: number[];
+  evidenceUri: string;
+  submittedAt: number;
+  verifiedAt: number;
+  settledAt: number;
+};
+
+export type AssetView = {
+  key: PublicKey;
+  id: number;
+  raw: any;
+  name: string;
+  location: string;
+  assetType: number;
+  metricUnit: number;
+  unitPrice: number;
+  totalUnits: number;
+  unitsSold: number;
+  toleranceBps: number;
+  open: boolean;
+  reports: ReportView[];
+  /** Investor payout over the settled history, scaled to one year, as a share of money invested. */
+  annualYield: number | null;
+  yieldDays: number;
+  waiting: { submitted: number; verified: number; flagged: number };
+};
+
+function reportView(entry: { publicKey: PublicKey; account: any }): ReportView {
+  const r = entry.account;
+  return {
+    key: entry.publicKey,
+    index: num(r.index),
+    start: num(r.periodStart),
+    end: num(r.periodEnd),
+    metric: num(r.metric),
+    reference: num(r.reference),
+    deviationBps: r.deviationBps,
+    revenue: num(r.revenue),
+    investorAmount: num(r.investorAmount),
+    status: r.status,
+    dataUri: r.dataUri,
+    dataHash: r.dataHash,
+    evidenceUri: r.evidenceUri,
+    submittedAt: num(r.submittedAt),
+    verifiedAt: num(r.verifiedAt),
+    settledAt: num(r.settledAt),
+  };
+}
+
+function assetView(key: PublicKey, raw: any, reports: ReportView[]): AssetView {
+  const unitsSold = num(raw.unitsSold);
+  const unitPrice = num(raw.unitPrice);
+  const settled = reports.filter((r) => r.status === ReportStatus.Settled);
+  let annualYield: number | null = null;
+  let yieldDays = 0;
+  if (settled.length >= 3 && unitsSold > 0) {
+    const from = Math.min(...settled.map((r) => r.start));
+    const to = Math.max(...settled.map((r) => r.end));
+    yieldDays = (to - from) / 86_400;
+    const paid = settled.reduce((sum, r) => sum + r.investorAmount, 0);
+    if (yieldDays >= 3) annualYield = ((paid / yieldDays) * 365) / (unitsSold * unitPrice);
+  }
+  const countOf = (status: number) => reports.filter((r) => r.status === status).length;
+  return {
+    key,
+    id: num(raw.id),
+    raw,
+    name: raw.name,
+    location: raw.location,
+    assetType: raw.assetType,
+    metricUnit: raw.metricUnit,
+    unitPrice,
+    totalUnits: num(raw.totalUnits),
+    unitsSold,
+    toleranceBps: raw.toleranceBps,
+    open: raw.offeringOpen,
+    reports,
+    annualYield,
+    yieldDays,
+    waiting: {
+      submitted: countOf(ReportStatus.Submitted),
+      verified: countOf(ReportStatus.Verified),
+      flagged: countOf(ReportStatus.Flagged),
+    },
+  };
+}
+
+export async function loadAssets(): Promise<AssetView[]> {
+  const assets = await reader.fetchAssets();
+  return Promise.all(
+    assets.map(async (a) => {
+      const reports = (await reader.fetchReports(a.publicKey)).map(reportView);
+      return assetView(a.publicKey, a.account, reports);
+    }),
+  );
+}
+
+export async function loadAsset(id: number): Promise<AssetView> {
+  const key = pda.asset(id);
+  const [raw, reports] = await Promise.all([reader.fetchAsset(key), reader.fetchReports(key)]);
+  return assetView(key, raw, reports.map(reportView));
+}
+
+export type Holding = {
+  asset: AssetView;
+  units: number;
+  claimable: number;
+  claimed: number;
+};
+
+export type Portfolio = {
+  wallet: PublicKey;
+  record: any | null;
+  balance: number;
+  holdings: Holding[];
+  invested: number;
+  claimable: number;
+  claimed: number;
+};
+
+export async function loadPortfolio(accountId: string, assets?: AssetView[]): Promise<Portfolio> {
+  const wallet = walletOf(accountId);
+  const list = assets ?? (await loadAssets());
+  const [record, balance, positions] = await Promise.all([
+    reader.fetchInvestor(wallet),
+    wonBalance(wallet),
+    Promise.all(
+      list.map(async (asset) => {
+        const [position, claimable] = await Promise.all([
+          reader.fetchPosition(asset.key, wallet),
+          reader.claimable(asset.key, wallet),
+        ]);
+        return { asset, units: num(position?.units), claimable: Number(claimable), claimed: num(position?.claimed) };
+      }),
+    ),
+  ]);
+  const holdings = positions.filter((p) => p.units > 0 || p.claimable > 0 || p.claimed > 0);
+  return {
+    wallet,
+    record,
+    balance,
+    holdings,
+    invested: holdings.reduce((s, h) => s + h.units * h.asset.unitPrice, 0),
+    claimable: holdings.reduce((s, h) => s + h.claimable, 0),
+    claimed: holdings.reduce((s, h) => s + h.claimed, 0),
+  };
+}
+
+// ---------------------------------------------------------------------
+// Activity: what happened on chain, in plain words
+// ---------------------------------------------------------------------
+
+export type Activity = {
+  signature: string;
+  time: number;
+  actor: string;
+  actorKey: string;
+  kind: string;
+  text: string;
+  asset?: string;
+  /** Wallets this entry is about, for per-investor history. */
+  parties: string[];
+  /** Change in the party's won balance, when the entry has one. */
+  amount?: number;
+};
+
+const instructionNames: Record<string, string> = {
+  InitPlatform: "플랫폼 개설",
+  SetIssuer: "발행인 자격 변경",
+  SetInvestor: "투자자 자격 변경",
+  CreateAsset: "자산 등록",
+  Subscribe: "청약",
+  CloseOffering: "모집 마감",
+  WithdrawRaise: "모집금 인출",
+  TransferUnits: "수익권 이전",
+  ForceTransfer: "강제 이전",
+  SubmitReport: "실적 제출",
+  VerifyReport: "실적 검증",
+  ResolveReport: "확인 필요 건 처리",
+  SettleReport: "수익 정산",
+  Claim: "배당 수령",
+};
+
+export async function loadActivity(assets: AssetView[], limit = 40): Promise<Activity[]> {
+  const byKey = new Map(assets.map((a) => [a.key.toBase58(), a]));
+  const signatures = await connection.getSignaturesForAddress(PROGRAM_ID, { limit });
+  const live = signatures.filter((s) => !s.err);
+  const txs = await connection.getTransactions(
+    live.map((s) => s.signature),
+    { maxSupportedTransactionVersion: 0, commitment: "confirmed" },
+  );
+  const coder = (reader.program as any).coder;
+  const out: Activity[] = [];
+  live.forEach((s, i) => {
+    const tx = txs[i];
+    const logs = tx?.meta?.logMessages ?? [];
+    const instruction = logs.map((l) => /Program log: Instruction: (\w+)/.exec(l)?.[1]).find(Boolean) ?? "";
+    const signer = tx?.transaction.message.staticAccountKeys?.[0]?.toBase58() ?? "";
+    const events: { name: string; data: any }[] = [];
+    for (const line of logs) {
+      if (!line.startsWith("Program data: ")) continue;
+      try {
+        const event = coder.events.decode(line.slice("Program data: ".length));
+        if (event) events.push(event);
+      } catch {
+        /* not one of ours */
+      }
+    }
+    const base = {
+      signature: s.signature,
+      time: s.blockTime ?? 0,
+      actor: signer ? nameOfWallet(signer) : "",
+      actorKey: signer,
+      kind: instruction,
+    };
+    const find = (name: string) => events.find((e) => e.name.toLowerCase() === name.toLowerCase())?.data;
+    const assetOf = (data: any) => (data?.asset ? byKey.get(data.asset.toBase58()) : undefined);
+    const nameOf = (data: any) => assetOf(data)?.name ?? "자산";
+    const reportOf = (data: any) => assetOf(data)?.reports.find((r) => r.index === num(data.index));
+    const periodOf = (data: any) => {
+      const r = reportOf(data);
+      return r ? period(r.start, r.end) : `#${num(data.index)}`;
+    };
+    const unitOf = (data: any) => assetOf(data)?.metricUnit ?? 2;
+
+    let text = instructionNames[instruction] ?? instruction;
+    let asset: string | undefined;
+    let parties: string[] = signer ? [signer] : [];
+    let amount: number | undefined;
+
+    const subscribed = find("Subscribed");
+    const claimed = find("Claimed");
+    const moved = find("UnitsTransferred");
+    const submitted = find("ReportSubmitted");
+    const verified = find("ReportVerified");
+    const resolved = find("ReportResolved");
+    const settled = find("ReportSettled");
+    const created = find("AssetCreated");
+    const investorSet = find("InvestorSet");
+
+    if (subscribed) {
+      asset = subscribed.asset.toBase58();
+      text = `${nameOf(subscribed)} ${num(subscribed.units).toLocaleString("ko-KR")}좌 청약`;
+      parties = [subscribed.investor.toBase58()];
+      amount = -num(subscribed.cost);
+    } else if (claimed) {
+      asset = claimed.asset.toBase58();
+      text = `${nameOf(claimed)} 배당 수령`;
+      parties = [claimed.investor.toBase58()];
+      amount = num(claimed.amount);
+    } else if (moved) {
+      asset = moved.asset.toBase58();
+      const units = num(moved.units).toLocaleString("ko-KR");
+      text = `${nameOf(moved)} ${units}좌 ${moved.forced ? "강제 이전" : "이전"}: ${nameOfWallet(moved.from)} → ${nameOfWallet(moved.to)}`;
+      parties = [moved.from.toBase58(), moved.to.toBase58()];
+    } else if (submitted) {
+      asset = submitted.asset.toBase58();
+      text = `${periodOf(submitted)} 실적 제출: ${metric(submitted.metric, unitOf(submitted))}`;
+    } else if (verified) {
+      asset = verified.asset.toBase58();
+      const passed = verified.status === ReportStatus.Verified;
+      text = `${periodOf(verified)} 대조: 편차 ${percentOfBps(verified.deviationBps)}, ${passed ? "통과" : "확인 필요로 정산 보류"}`;
+    } else if (resolved) {
+      asset = resolved.asset.toBase58();
+      text = `${periodOf(resolved)} ${resolved.approved ? `기준값으로 고쳐 승인 (${metric(resolved.metric, unitOf(resolved))})` : "반려"}`;
+    } else if (settled) {
+      asset = settled.asset.toBase58();
+      text = `${periodOf(settled)} 정산: 수익 ${won(settled.revenue)}, 투자자 몫 ${won(settled.investorAmount)}`;
+    } else if (created) {
+      asset = created.asset.toBase58();
+      text = `자산 등록: ${nameOf(created)}`;
+    } else if (investorSet) {
+      const state = investorSet.status === 1 ? (investorSet.class === 1 ? "전문투자자 승인" : "일반투자자 승인") : "자격 해제";
+      text = `${nameOfWallet(investorSet.wallet)} ${state}`;
+      parties = [investorSet.wallet.toBase58()];
+    }
+    out.push({ ...base, text, asset, parties, amount });
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------------
+// The other participants: reporter, verifier, issuer
+// These run with bundled demo keys so one person can drive the whole cycle.
+// ---------------------------------------------------------------------
+
+type Dataset = { asset: string; site?: SolarSite; profile?: ShipProfile; days?: any[]; legs?: any[] } | null;
+const datasets = new Map<string, Dataset>();
+
+async function datasetFor(asset: AssetView): Promise<Dataset> {
+  const cacheKey = asset.key.toBase58();
+  if (datasets.has(cacheKey)) return datasets.get(cacheKey)!;
+  const kind = asset.assetType === 0 ? "solar" : asset.assetType === 1 ? "ship" : null;
+  let dataset: Dataset = null;
+  if (kind) {
+    dataset = await fetch(`data/${kind}/index.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (dataset && dataset.asset !== cacheKey) dataset = null;
+  }
+  datasets.set(cacheKey, dataset);
+  return dataset;
+}
+
+export const canSimulate = (asset: AssetView) => asset.assetType === 0 || asset.assetType === 1;
+
+/**
+ * Reporter: submits the next period. Uses prepared meter files while they last,
+ * then simulated readings. `inflate` over-reports on purpose, to show what the
+ * verifier does with it.
+ */
+export async function submitNextReport(asset: AssetView, inflate: boolean): Promise<{ signature: string; text: string }> {
+  const dataset = await datasetFor(asset);
+  const reporter = clientFor("reporter");
+  const taken = new Set(asset.reports.map((r) => r.start));
+  const lastEnd = asset.reports.length ? Math.max(...asset.reports.map((r) => r.end)) : 0;
+
+  if (asset.assetType === 0) {
+    const site = dataset?.site ?? defaultSite;
+    const prepared = !inflate
+      ? (dataset?.days ?? []).find((d: any) => d.meteredWh > 0 && !taken.has(dayBounds(d.day).start))
+      : null;
+    if (prepared) {
+      const bounds = dayBounds(prepared.day);
+      const result = await reporter.submitReport(asset.key, {
+        periodStart: bounds.start,
+        periodEnd: bounds.end,
+        metric: prepared.meteredWh,
+        revenue: prepared.revenue,
+        dataHash: prepared.dataHash,
+        dataUri: prepared.dataUri,
+      });
+      return { signature: result.signature, text: `${day(bounds.start)} 실적 제출: ${metric(prepared.meteredWh, 0)}` };
+    }
+    const today = dayOf(Math.floor(Date.now() / 1000));
+    let target = lastEnd ? dayOf(lastEnd + 60) : today;
+    while (taken.has(dayBounds(target).start)) target = nextDay(target);
+    const hours = await fetchIrradiance(site, target);
+    const wobble = 0.97 + ((dayBounds(target).start / 86_400) % 7) / 100;
+    const factor = Number((inflate ? wobble * 1.4 : wobble).toFixed(3));
+    const meter = simulateMeter(site, hours, factor);
+    if (meter.totalWh <= 0) throw new Error("이 날짜의 일사량 자료가 아직 없습니다.");
+    const body = JSON.stringify({ asset: asset.key.toBase58(), day: target, unit: "Wh", simulated: true, factor, ...meter });
+    const bounds = dayBounds(target);
+    const result = await reporter.submitReport(asset.key, {
+      periodStart: bounds.start,
+      periodEnd: bounds.end,
+      metric: meter.totalWh,
+      revenue: revenueFor(site, meter.totalWh),
+      dataHash: bytesOfHex(await sha256Hex(body)),
+      dataUri: `sim:solar:${target}:${factor}`,
+    });
+    return { signature: result.signature, text: `${day(bounds.start)} 실적 제출: ${metric(meter.totalWh, 0)}${inflate ? " (부풀린 값)" : ""}` };
+  }
+
+  if (asset.assetType === 1) {
+    const profile = dataset?.profile ?? defaultProfile;
+    const prepared = !inflate
+      ? (dataset?.legs ?? []).find((l: any) => !taken.has(legBounds(l.leg).start))
+      : null;
+    if (prepared) {
+      const bounds = legBounds(prepared.leg);
+      const result = await reporter.submitReport(asset.key, {
+        periodStart: bounds.start,
+        periodEnd: bounds.end,
+        metric: prepared.savingKg,
+        revenue: prepared.revenue,
+        dataHash: prepared.dataHash,
+        dataUri: prepared.dataUri,
+      });
+      return { signature: result.signature, text: `${prepared.leg.from} → ${prepared.leg.to} 항차 제출: 절감 ${metric(prepared.savingKg, 1)}` };
+    }
+    const index = asset.reports.length;
+    const departure = (lastEnd || Math.floor(Date.now() / 1000) - 10 * 86_400) + 36 * 3600;
+    const rate = inflate ? 0.165 : 0.07 + (index % 4) * 0.006;
+    const leg = simulateLeg(profile, index, departure, rate);
+    const saving = reportedSavingKg(profile, leg);
+    const body = JSON.stringify({ asset: asset.key.toBase58(), simulated: true, leg, savingKg: saving });
+    const bounds = legBounds(leg);
+    const result = await reporter.submitReport(asset.key, {
+      periodStart: bounds.start,
+      periodEnd: bounds.end,
+      metric: saving,
+      revenue: savingValue(profile, saving),
+      dataHash: bytesOfHex(await sha256Hex(body)),
+      dataUri: `sim:ship:${index}:${rate.toFixed(3)}`,
+    });
+    return { signature: result.signature, text: `${leg.from} → ${leg.to} 항차 제출: 절감 ${metric(saving, 1)}${inflate ? " (부풀린 값)" : ""}` };
+  }
+  throw new Error("이 자산 유형은 데모 자료가 연결돼 있지 않습니다.");
+}
+
+export type Reference = {
+  reference: number;
+  evidence: unknown;
+  evidenceUri: string;
+  source: string;
+  hours?: { time: string; wattsPerM2: number }[];
+};
+
+/** Verifier: computes the independent reference value for a report. */
+export async function computeReference(asset: AssetView, report: ReportView): Promise<Reference> {
+  const dataset = await datasetFor(asset);
+  if (asset.assetType === 0) {
+    const site = dataset?.site ?? defaultSite;
+    const target = dayOf(report.start);
+    const hours = await fetchIrradiance(site, target);
+    const reference = expectedWh(site, hours);
+    if (reference <= 0) throw new Error("일사량 자료가 없어 기준값을 계산할 수 없습니다.");
+    const url = irradianceUrl(site, target);
+    return {
+      reference,
+      hours,
+      evidence: { source: url, site, hourly: hours, expectedWh: reference },
+      evidenceUri: url.length <= 160 ? url : `open-meteo:${site.latitude},${site.longitude}:${target}`,
+      source: "Open-Meteo 시간별 일사량",
+    };
+  }
+  if (asset.assetType === 1) {
+    const profile = dataset?.profile ?? defaultProfile;
+    const prepared = (dataset?.legs ?? []).find((l: any) => legBounds(l.leg).start === report.start);
+    const leg: VoyageLeg = prepared?.leg ?? simulateLeg(profile, report.index, report.start, 0);
+    const reference = expectedSavingKg(profile, leg);
+    return {
+      reference,
+      evidence: { leg: { distanceNm: leg.distanceNm, averageSpeedKnots: leg.averageSpeedKnots }, profile, expectedSavingKg: reference },
+      evidenceUri: prepared ? `data/ship/${leg.id}.report.json` : `sim:ship-reference:${report.index}`,
+      source: `항차 거리 ${leg.distanceNm.toLocaleString("ko-KR")}해리, 평균 ${leg.averageSpeedKnots}노트`,
+    };
+  }
+  throw new Error("이 자산 유형은 검증 자료가 연결돼 있지 않습니다.");
+}
+
+/** Verifier: computes the reference and records the result in one step. */
+export async function verifyReport(asset: AssetView, report: ReportView): Promise<{ signature: string; text: string }> {
+  const ref = await computeReference(asset, report);
+  const hash = await sha256Hex(JSON.stringify(ref.evidence));
+  const signature = await clientFor("verifier").verifyReport(asset.key, report.index, ref.reference, bytesOfHex(hash), ref.evidenceUri);
+  const deviation = Math.floor((Math.abs(report.metric - ref.reference) * 10_000) / ref.reference);
+  const passed = deviation <= asset.toleranceBps;
+  return {
+    signature,
+    text: `기준값 ${metric(ref.reference, asset.metricUnit)}, 편차 ${percentOfBps(deviation)}: ${passed ? "통과" : "허용 범위를 넘어 정산 보류"}`,
+  };
+}
+
+/** Verifier: closes a flagged report, accepting it at the reference value or rejecting it. */
+export async function resolveReport(asset: AssetView, report: ReportView, approve: boolean): Promise<string> {
+  const corrected = Math.round((report.revenue * report.reference) / Math.max(1, report.metric));
+  const hash = await sha256Hex(`${approve ? "corrected to reference" : "rejected"} ${report.index}`);
+  return clientFor("verifier").resolveReport(
+    asset.key,
+    report.index,
+    approve,
+    approve ? report.reference : 0,
+    approve ? corrected : 0,
+    bytesOfHex(hash),
+  );
+}
+
+/** Issuer: pays in the revenue of a verified report. In the demo the proceeds arrive as test won first. */
+export async function settleReport(asset: AssetView, report: ReportView): Promise<string> {
+  await giveTestWon(walletOf("issuer"), report.revenue);
+  return clientFor("issuer").settleReport(asset.key, report.index);
+}

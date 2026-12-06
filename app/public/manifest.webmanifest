@@ -1,0 +1,11 @@
+{
+  "name": "Pier",
+  "short_name": "Pier",
+  "description": "부산 실물자산 수익권: 등록, 발행, 실적 검증, 정산",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "lang": "ko",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

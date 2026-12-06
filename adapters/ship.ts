@@ -61,3 +61,51 @@ export function legBounds(leg: VoyageLeg): { start: number; end: number } {
     end: Math.floor(new Date(leg.arrival).getTime() / 1000),
   };
 }
+
+/** Default profile for demo assets that have no dataset of their own. */
+export const defaultProfile: ShipProfile = {
+  baselineKgPerNm: 95,
+  referenceSpeedKnots: 12,
+  contractedSavingRate: 0.08,
+  fuelPricePerTonne: 800_000,
+  carbonCostPerTonneFuel: 180_000,
+};
+
+const demoRoute: [string, string, number][] = [
+  ["부산", "싱가포르", 2_500],
+  ["싱가포르", "콜롬보", 1_570],
+  ["콜롬보", "수에즈", 3_400],
+  ["수에즈", "로테르담", 3_300],
+  ["로테르담", "알헤시라스", 1_350],
+  ["알헤시라스", "수에즈", 1_950],
+  ["수에즈", "싱가포르", 5_000],
+  ["싱가포르", "부산", 2_500],
+];
+
+/**
+ * Simulated voyage leg number `index`, starting at `departure`. The distance
+ * and speed depend only on the index, so the verifier can rebuild them.
+ * `savingRate` is what the ship claims to have saved against the baseline.
+ */
+export function simulateLeg(
+  profile: ShipProfile,
+  index: number,
+  departure: number,
+  savingRate: number,
+): VoyageLeg {
+  const [from, to, distanceNm] = demoRoute[index % demoRoute.length];
+  const speed = 11.4 + ((index * 37) % 12) / 10;
+  const hours = distanceNm / speed;
+  const leg: VoyageLeg = {
+    id: `sim-${index}`,
+    from,
+    to,
+    departure: new Date(departure * 1000).toISOString(),
+    arrival: new Date((departure + Math.round(hours * 3600)) * 1000).toISOString(),
+    distanceNm,
+    averageSpeedKnots: Number(speed.toFixed(2)),
+    reportedFuelKg: 0,
+  };
+  leg.reportedFuelKg = Math.round(baselineFuelKg(profile, leg) * (1 - savingRate));
+  return leg;
+}

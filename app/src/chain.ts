@@ -38,39 +38,15 @@ export function clientFor(name: string): PierClient {
 /** Read-only client. Uses a throwaway key that never signs anything. */
 export const reader = PierClient.fromKeypair(connection, Keypair.generate());
 
-export type RoleId =
-  | "visitor"
-  | "investorA"
-  | "investorB"
-  | "investorC"
-  | "investorD"
-  | "issuer"
-  | "reporter"
-  | "verifier"
-  | "operator";
+/** Investor accounts that can use the app. Each signs with a bundled demo key. */
+export type Account = { id: string; label: string; hint: string };
 
-export type Role = {
-  id: RoleId;
-  label: string;
-  hint: string;
-  kind: "visitor" | "investor" | "issuer" | "reporter" | "verifier" | "operator";
-  /** Demo key this role signs with. */
-  key?: string;
-};
-
-export const roles: Role[] = [
-  { id: "visitor", label: "방문자", hint: "누구나 볼 수 있는 공시 화면입니다.", kind: "visitor" },
-  { id: "investorA", label: "투자자 A (일반)", hint: "보유 승인을 받은 일반투자자입니다.", kind: "investor", key: "investorA" },
-  { id: "investorB", label: "투자자 B (일반)", hint: "보유 승인을 받은 일반투자자입니다.", kind: "investor", key: "investorB" },
-  { id: "investorC", label: "투자자 C (전문)", hint: "보유 한도가 없는 전문투자자입니다.", kind: "investor", key: "investorC" },
-  { id: "investorD", label: "지갑 D (미승인)", hint: "보유 승인을 받지 않은 지갑입니다.", kind: "investor", key: "investorD" },
-  { id: "issuer", label: "발행인 (운용사)", hint: "자산을 등록하고 수익을 정산합니다.", kind: "issuer", key: "issuer" },
-  { id: "reporter", label: "계량 데이터 수집기", hint: "설비 실적을 기간별로 제출합니다.", kind: "reporter", key: "reporter" },
-  { id: "verifier", label: "검증기관", hint: "독립 자료로 실적을 대조합니다.", kind: "verifier", key: "verifier" },
-  { id: "operator", label: "플랫폼 운영자", hint: "발행인과 투자자 자격을 관리합니다.", kind: "operator", key: "admin" },
+export const accounts: Account[] = [
+  { id: "investorA", label: "투자자 A", hint: "일반투자자, 보유 승인됨" },
+  { id: "investorB", label: "투자자 B", hint: "일반투자자, 보유 승인됨" },
+  { id: "investorC", label: "투자자 C", hint: "전문투자자, 보유 한도 없음" },
+  { id: "investorD", label: "지갑 D", hint: "보유 승인을 받지 않은 지갑" },
 ];
-
-export const investorRoles = roles.filter((r) => r.kind === "investor");
 
 /** Label for a wallet that belongs to one of the demo roles. */
 export function nameOfWallet(wallet: PublicKey | string): string {

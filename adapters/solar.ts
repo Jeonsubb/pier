@@ -75,3 +75,35 @@ export function dayBounds(day: string): { start: number; end: number } {
   const start = Math.floor(new Date(`${day}T00:00:00+09:00`).getTime() / 1000);
   return { start, end: start + 86_400 };
 }
+
+/** Default site for demo assets that have no dataset of their own. */
+export const defaultSite: SolarSite = {
+  latitude: 35.1,
+  longitude: 128.85,
+  capacityKw: 300,
+  performanceRatio: 0.8,
+  pricePerKwh: 160,
+};
+
+/** Calendar day in Asia/Seoul for a unix time. */
+export function dayOf(unixSeconds: number): string {
+  return new Date((unixSeconds + 9 * 3600) * 1000).toISOString().slice(0, 10);
+}
+
+export function nextDay(day: string): string {
+  return dayOf(dayBounds(day).start + 86_400 + 60);
+}
+
+/**
+ * Simulated meter readings for one day: what the plant would have produced
+ * from that day's irradiance, times a factor. A factor near 1 is an honest
+ * meter; a factor well above 1 is an inflated report.
+ */
+export function simulateMeter(site: SolarSite, hours: HourlyIrradiance[], factor: number) {
+  const hourly = hours.map((h) => ({
+    time: h.time,
+    meterWh: Math.round(site.capacityKw * h.wattsPerM2 * site.performanceRatio * factor),
+  }));
+  const totalWh = hourly.reduce((sum, h) => sum + h.meterWh, 0);
+  return { hourly, totalWh };
+}
