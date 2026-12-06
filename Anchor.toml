@@ -1,0 +1,19 @@
+[toolchain]
+package_manager = "npm"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+pier = "FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3"
+
+[programs.devnet]
+pier = "FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "npx tsx scripts/e2e.ts"
