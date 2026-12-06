@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:local": "./scripts/test-local.sh",
-    "e2e": "tsx scripts/e2e.ts"
+    "e2e": "tsx scripts/e2e.ts",
+    "server": "tsx server/index.ts",
+    "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.1.2",

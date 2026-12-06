@@ -7,3 +7,9 @@ test-ledger*
 dist
 .env*
 keys/
+
+# iOS build output
+ios/build
+ios/DerivedData
+*.xcuserstate
+xcuserdata/

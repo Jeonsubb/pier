@@ -338,6 +338,15 @@ export async function loadActivity(assets: AssetView[], limit = 40): Promise<Act
 // These run with bundled demo keys so one person can drive the whole cycle.
 // ---------------------------------------------------------------------
 
+/** Loads a JSON file published next to the app. The server swaps this for a disk read. */
+let jsonLoader: (path: string) => Promise<any> = (path) =>
+  fetch(path)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+export function setJsonLoader(loader: (path: string) => Promise<any>) {
+  jsonLoader = loader;
+}
+
 type Dataset = { asset: string; site?: SolarSite; profile?: ShipProfile; days?: any[]; legs?: any[] } | null;
 const datasets = new Map<string, Dataset>();
 
@@ -347,9 +356,7 @@ async function datasetFor(asset: AssetView): Promise<Dataset> {
   const kind = asset.assetType === 0 ? "solar" : asset.assetType === 1 ? "ship" : null;
   let dataset: Dataset = null;
   if (kind) {
-    dataset = await fetch(`data/${kind}/index.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
+    dataset = await jsonLoader(`data/${kind}/index.json`);
     if (dataset && dataset.asset !== cacheKey) dataset = null;
   }
   datasets.set(cacheKey, dataset);

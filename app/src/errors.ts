@@ -1,0 +1,31 @@
+// Turns program and wallet errors into plain sentences.
+
+const messages: Record<string, string> = {
+  Unauthorized: "이 계정에는 권한이 없습니다.",
+  IssuerNotApproved: "승인된 발행인만 자산을 등록할 수 있습니다.",
+  InvestorNotApproved: "보유 승인을 받지 않은 지갑입니다.",
+  OfferingClosed: "모집이 마감됐습니다.",
+  NotEnoughUnits: "좌수가 부족합니다.",
+  RetailCapExceeded: "일반투자자 보유 한도를 넘습니다.",
+  SplitsMustSumToWhole: "배분 비율의 합이 100%가 아닙니다.",
+  SplitAccountsMismatch: "배분 대상 계좌가 자산 정보와 다릅니다.",
+  WrongReportStatus: "지금 상태에서는 할 수 없는 처리입니다.",
+  NoUnitsOutstanding: "발행된 좌수가 없습니다.",
+  NothingToClaim: "받을 배당이 없습니다.",
+  StringTooLong: "입력한 글자가 너무 깁니다.",
+  InvalidArgument: "입력값이 올바르지 않습니다.",
+  MathOverflow: "계산 범위를 넘었습니다.",
+  AccountNotInitialized: "보유 승인 기록이 없는 지갑입니다.",
+};
+
+export function explain(err: any): string {
+  const code = err?.error?.errorCode?.code;
+  if (code && messages[code]) return messages[code];
+  const text = `${err?.message ?? err}`;
+  for (const [key, message] of Object.entries(messages)) {
+    if (text.includes(key)) return message;
+  }
+  if (text.includes("insufficient funds")) return "테스트 원화 잔액이 부족합니다.";
+  if (text.includes("frozen")) return "수익권 토큰은 플랫폼을 거치지 않고는 옮길 수 없습니다.";
+  return text.length > 140 ? `${text.slice(0, 140)}…` : text;
+}
