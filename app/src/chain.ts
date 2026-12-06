@@ -42,20 +42,17 @@ export const reader = PierClient.fromKeypair(connection, Keypair.generate());
 export type Account = { id: string; label: string; hint: string };
 
 export const accounts: Account[] = [
-  { id: "investorA", label: "투자자 A", hint: "일반투자자, 보유 승인됨" },
-  { id: "investorB", label: "투자자 B", hint: "일반투자자, 보유 승인됨" },
-  { id: "investorC", label: "투자자 C", hint: "전문투자자, 보유 한도 없음" },
-  { id: "investorD", label: "지갑 D", hint: "보유 승인을 받지 않은 지갑" },
+  { id: "investorA", label: "김민지", hint: "일반투자자, 보유 승인됨" },
+  { id: "investorB", label: "이도윤", hint: "일반투자자, 보유 승인됨" },
+  { id: "investorC", label: "한빛자산운용", hint: "전문투자자, 보유 한도 없음" },
+  { id: "investorD", label: "박서준", hint: "보유 승인을 받지 않은 계좌" },
 ];
 
 /** Label for a wallet that belongs to one of the demo roles. */
 export function nameOfWallet(wallet: PublicKey | string): string {
   const key = typeof wallet === "string" ? wallet : wallet.toBase58();
   const names: Record<string, string> = {
-    investorA: "투자자 A",
-    investorB: "투자자 B",
-    investorC: "투자자 C",
-    investorD: "지갑 D",
+    ...Object.fromEntries(accounts.map((a) => [a.id, a.label])),
     issuer: "발행인",
     reporter: "데이터 수집기",
     verifier: "검증기관",

@@ -8,14 +8,19 @@ struct PierApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .preferredColorScheme(.dark)
-                .tint(Palette.mint)
+                .tint(Palette.brand)
         }
     }
 }
 
 enum AppTab: Hashable {
-    case home, my, process, more
+    case home, products, my, news, more
+}
+
+/// Where a tap on a product leads: its page, optionally on a given section.
+struct AssetRoute: Hashable {
+    var id: Int
+    var section: DetailSection = .performance
 }
 
 struct RootView: View {
@@ -25,16 +30,19 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("홈", systemImage: "house.fill", value: AppTab.home) {
-                NavigationStack { HomeView() }
+                NavigationStack { HomeView(tab: $tab).assetDestination() }
+            }
+            Tab("상품", systemImage: "square.grid.2x2.fill", value: AppTab.products) {
+                NavigationStack { ProductsView().assetDestination() }
             }
             Tab("내 자산", systemImage: "chart.pie.fill", value: AppTab.my) {
-                NavigationStack { MyView() }
+                NavigationStack { MyView(tab: $tab).assetDestination() }
             }
-            Tab("진행 과정", systemImage: "arrow.triangle.branch", value: AppTab.process) {
-                NavigationStack { ProcessView() }
+            Tab("소식", systemImage: "bell.fill", value: AppTab.news) {
+                NavigationStack { NewsView().assetDestination() }
             }
-            Tab("전체", systemImage: "square.grid.2x2.fill", value: AppTab.more) {
-                NavigationStack { MoreView() }
+            Tab("전체", systemImage: "line.3.horizontal", value: AppTab.more) {
+                NavigationStack { MoreView().assetDestination() }
             }
         }
         .overlay(alignment: .top) {
@@ -59,27 +67,15 @@ struct RootView: View {
     }
 }
 
-/// Shown while the first load is in flight, or when the server cannot be reached.
-struct LoadingOrError: View {
-    @EnvironmentObject private var store: Store
-
-    var body: some View {
-        if let error = store.connectionError {
-            ContentUnavailableView {
-                Label("연결하지 못했습니다", systemImage: "wifi.slash")
-            } description: {
-                Text(error)
-            } actions: {
-                Button("다시 시도") { Task { await store.refresh() } }
-                    .buttonStyle(.glassProminent)
-            }
-        } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+extension View {
+    func assetDestination() -> some View {
+        navigationDestination(for: AssetRoute.self) { route in
+            AssetDetailView(assetId: route.id, initialSection: route.section)
         }
     }
 }
 
+/// Account switcher in the toolbar, like the account selector of a broker app.
 struct AccountMenu: View {
     @EnvironmentObject private var store: Store
 
@@ -94,8 +90,25 @@ struct AccountMenu: View {
                 }
             }
         } label: {
-            Text(store.state?.account.label ?? "계정")
-                .font(.subheadline.weight(.semibold))
+            HStack(spacing: 4) {
+                Text(store.state?.account.label ?? "계좌")
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+            }
+            .font(.system(size: 15, weight: .semibold))
         }
+        .accessibilityIdentifier("account-menu")
+    }
+}
+
+/// App name in the leading corner of the main screens.
+struct Wordmark: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Text("Pier")
+                .font(.system(size: 22, weight: .heavy))
+                .foregroundStyle(Palette.ink)
+                .fixedSize()
+        }
+        .sharedBackgroundVisibility(.hidden)
     }
 }

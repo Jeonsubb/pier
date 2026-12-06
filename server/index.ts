@@ -12,7 +12,15 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { PublicKey, Transaction } from "@solana/web3.js";
+import os from "node:os";
+import {
+  Keypair,
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+  sendAndConfirmTransaction,
+} from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, createTransferCheckedInstruction } from "@solana/spl-token";
 import { InvestorClass, InvestorStatus, ReportStatus, unitAccount } from "../sdk";
 import {
@@ -56,6 +64,58 @@ setJsonLoader(async (relative) => {
 });
 
 const num = (v: any) => Number(v?.toString?.() ?? v ?? 0);
+
+// ----- network fees for the demo wallets -----
+//
+// Every demo wallet pays its own transaction fees and account rent in SOL.
+// So a long demo does not stall on an empty wallet, a wallet that runs low is
+// topped up: from the faucet on a local node, from the funder key elsewhere.
+
+const IS_LOCAL = /127\.0\.0\.1|localhost/.test(config.rpcUrl);
+const LOW_WATER = 0.03 * LAMPORTS_PER_SOL;
+
+function loadFunder(): Keypair | null {
+  const candidates = [
+    process.env.FUNDER,
+    path.join(ROOT, "../../.config/solana/id.json"),
+    path.join(os.homedir(), ".config/solana/id.json"),
+  ].filter(Boolean) as string[];
+  for (const file of candidates) {
+    try {
+      return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(file, "utf8"))));
+    } catch {
+      /* try the next one */
+    }
+  }
+  return null;
+}
+const funder = IS_LOCAL ? null : loadFunder();
+
+async function ensureFees(key: string) {
+  const wallet = walletOf(key);
+  if ((await connection.getBalance(wallet)) >= LOW_WATER) return;
+  if (IS_LOCAL) {
+    const signature = await connection.requestAirdrop(wallet, LAMPORTS_PER_SOL);
+    await connection.confirmTransaction(signature, "confirmed");
+  } else if (funder) {
+    const tx = new Transaction().add(
+      SystemProgram.transfer({ fromPubkey: funder.publicKey, toPubkey: wallet, lamports: 0.1 * LAMPORTS_PER_SOL }),
+    );
+    await sendAndConfirmTransaction(connection, tx, [funder]);
+  }
+}
+
+/** Demo keys that sign for each request. */
+function signersOf(name: string, body: any): string[] {
+  if (name === "faucet") return ["admin"];
+  if (name === "process/submit") return ["reporter"];
+  if (name === "process/verify" || name === "process/resolve") return ["verifier"];
+  if (name === "process/settle") return ["issuer", "admin"];
+  if (name === "process/investor") return ["kyc"];
+  if (name === "process/force") return ["admin"];
+  if (name === "process/new-asset") return ["issuer"];
+  return accounts.some((a) => a.id === body?.account) ? [body.account] : [];
+}
 
 function assetJson(a: AssetView) {
   const raw = a.raw;
@@ -125,6 +185,7 @@ async function state(accountId: string) {
           id: a.id,
           label: a.label,
           hint: a.hint,
+          wallet: walletOf(a.id).toBase58(),
           status: statusText(record),
           approved: record?.status === InvestorStatus.Approved,
           professional: record?.class === InvestorClass.Professional,
@@ -149,7 +210,13 @@ async function state(accountId: string) {
   return {
     network: config.cluster === "devnet" ? "솔라나 devnet" : "로컬 테스트 네트워크",
     programId: config.programId,
-    account: { id: account.id, label: account.label, hint: account.hint, status: statusText(portfolio.record) },
+    account: {
+      id: account.id,
+      label: account.label,
+      hint: account.hint,
+      wallet: mine,
+      status: statusText(portfolio.record),
+    },
     accounts: people,
     portfolio: {
       invested: portfolio.invested,
@@ -170,6 +237,7 @@ async function state(accountId: string) {
     activity: activity.map((a) => ({
       signature: a.signature,
       time: a.time,
+      kind: a.kind,
       actor: a.actor,
       text: a.text,
       assetAddress: a.asset ?? null,
@@ -364,6 +432,7 @@ const server = http.createServer(async (req, res) => {
       for await (const chunk of req) chunks.push(chunk as Buffer);
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
       try {
+        for (const key of signersOf(name, body)) await ensureFees(key);
         const result = await action(body);
         return send(res, 200, {
           ok: true,

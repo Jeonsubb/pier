@@ -80,10 +80,11 @@ final class Store: ObservableObject {
 
     // MARK: Acting
 
-    /// Sends a request, shows the outcome, and reloads. Returns whether it went through.
-    @discardableResult
-    func act(_ path: String, _ body: [String: Any] = [:]) async -> Bool {
-        guard let url = URL(string: "\(serverURL)/api/\(path)") else { return false }
+    /// Sends a request and reloads. The caller decides how to show the outcome.
+    func request(_ path: String, _ body: [String: Any] = [:]) async -> ActionResult {
+        guard let url = URL(string: "\(serverURL)/api/\(path)") else {
+            return ActionResult(ok: false, error: "서버 주소가 올바르지 않습니다.")
+        }
         isBusy = true
         defer { isBusy = false }
         var request = URLRequest(url: url)
@@ -96,18 +97,24 @@ final class Store: ObservableObject {
         do {
             let (data, _) = try await URLSession.shared.data(for: request)
             let result = try JSONDecoder().decode(ActionResult.self, from: data)
-            if result.ok {
-                show(result.text ?? "처리했습니다", isError: false, isWarning: result.warn ?? false,
-                     link: result.explorer.flatMap(URL.init(string:)))
-            } else {
-                show(result.error ?? "처리하지 못했습니다", isError: true)
-            }
             await refresh()
-            return result.ok
+            return result
         } catch {
-            show("계정 서버에 연결하지 못했습니다.", isError: true)
-            return false
+            return ActionResult(ok: false, error: "계정 서버에 연결하지 못했습니다.")
         }
+    }
+
+    /// Sends a request and shows the outcome as a banner. Returns whether it went through.
+    @discardableResult
+    func act(_ path: String, _ body: [String: Any] = [:]) async -> Bool {
+        let result = await request(path, body)
+        if result.ok {
+            show(result.text ?? "처리했습니다", isError: false, isWarning: result.warn ?? false,
+                 link: result.explorer.flatMap(URL.init(string:)))
+        } else {
+            show(result.error ?? "처리하지 못했습니다", isError: true)
+        }
+        return result.ok
     }
 
     func show(_ text: String, isError: Bool, isWarning: Bool = false, link: URL? = nil) {

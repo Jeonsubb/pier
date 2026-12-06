@@ -1,80 +1,199 @@
+import Charts
 import SwiftUI
 
 struct MyView: View {
     @EnvironmentObject private var store: Store
+    @Binding var tab: AppTab
+
+    private enum HistoryFilter: String, CaseIterable, Identifiable {
+        case all = "전체"
+        case subscribe = "청약"
+        case dividend = "배당"
+        case transfer = "이전"
+        var id: String { rawValue }
+
+        func matches(_ item: Activity) -> Bool {
+            switch self {
+            case .all: return true
+            case .subscribe: return item.kind == "Subscribe"
+            case .dividend: return item.kind == "Claim"
+            case .transfer: return item.kind == "TransferUnits" || item.kind == "ForceTransfer"
+            }
+        }
+    }
+
+    @State private var filter: HistoryFilter = .all
+
+    private struct Slice: Identifiable {
+        var id: String
+        var name: String
+        var amount: Int
+        var color: Color
+    }
+
+    private func slices(_ state: AppState) -> [Slice] {
+        let tones = [Palette.brand, Palette.down, Palette.warn, Palette.up]
+        var out: [Slice] = []
+        for (i, holding) in state.portfolio.holdings.filter({ $0.units > 0 }).enumerated() {
+            guard let asset = store.asset(holding.assetId) else { continue }
+            out.append(Slice(id: "asset-\(asset.id)", name: asset.name, amount: holding.units * asset.unitPrice, color: tones[i % tones.count]))
+        }
+        if state.portfolio.balance > 0 {
+            out.append(Slice(id: "cash", name: "예치금", amount: state.portfolio.balance, color: Palette.dim.opacity(0.45)))
+        }
+        return out
+    }
 
     var body: some View {
         Group {
             if let state = store.state {
-                let history = state.activity.filter(\.mine)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("투자 금액")
-                                    .font(.footnote)
-                                    .foregroundStyle(Palette.dim)
-                                Text(Fmt.won(state.portfolio.invested))
-                                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
-                            }
-                            Divider().overlay(Palette.hairline)
-                            HStack(alignment: .top) {
-                                Labeled(label: "받을 배당", value: Fmt.won(state.portfolio.claimable), valueColor: Palette.up)
-                                Labeled(label: "받은 배당", value: Fmt.won(state.portfolio.claimed))
-                                Labeled(label: "테스트 원화", value: Fmt.won(state.portfolio.balance))
-                            }
+                let p = state.portfolio
+                let parts = slices(state)
+                let total = max(1, parts.reduce(0) { $0 + $1.amount })
+                let history = state.activity.filter { $0.mine && filter.matches($0) }
+                Screen {
+                    Card {
+                        Text("총 자산")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Palette.sub)
+                        Text(Fmt.won(p.total))
+                            .font(Typo.amount(32))
+                            .tracking(-0.6)
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.ink)
+                            .contentTransition(.numericText())
+                            .padding(.top, 4)
+                        if p.earned > 0 {
+                            Text("누적 배당 +\(Fmt.won(p.earned))\(p.earnedRatio.map { " (\(Fmt.pct($0, digits: 2)))" } ?? "")")
+                                .font(.system(size: 15, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(Palette.up)
+                                .padding(.top, 4)
                         }
-                        .glassCard(cornerRadius: 30, padding: 20)
 
-                        SectionTitle(title: "보유 자산")
-                        if state.portfolio.holdings.isEmpty {
-                            Text("아직 보유한 수익권이 없습니다.")
-                                .font(.subheadline)
-                                .foregroundStyle(Palette.dim)
-                                .glassCard()
-                        }
-                        GlassEffectContainer(spacing: 14) {
-                            VStack(spacing: 14) {
-                                ForEach(state.portfolio.holdings) { holding in
-                                    if let asset = store.asset(holding.assetId) {
-                                        HoldingCard(asset: asset, holding: holding)
+                        if !parts.isEmpty {
+                            HStack(alignment: .center, spacing: 18) {
+                                Chart(parts) { slice in
+                                    SectorMark(
+                                        angle: .value("금액", slice.amount),
+                                        innerRadius: .ratio(0.62),
+                                        angularInset: 1.5
+                                    )
+                                    .foregroundStyle(slice.color)
+                                    .cornerRadius(3)
+                                }
+                                .chartLegend(.hidden)
+                                .frame(width: 112, height: 112)
+
+                                VStack(alignment: .leading, spacing: 9) {
+                                    ForEach(parts) { slice in
+                                        HStack(spacing: 7) {
+                                            Circle().fill(slice.color).frame(width: 8, height: 8)
+                                            Text(slice.name)
+                                                .font(.system(size: 13))
+                                                .foregroundStyle(Palette.sub)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 4)
+                                            Text("\(Int((Double(slice.amount) / Double(total) * 100).rounded()))%")
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .monospacedDigit()
+                                                .foregroundStyle(Palette.ink)
+                                        }
                                     }
                                 }
                             }
+                            .padding(.top, 18)
                         }
 
-                        SectionTitle(title: "거래 내역")
-                        VStack(alignment: .leading, spacing: 0) {
-                            if history.isEmpty {
-                                Text("아직 거래 내역이 없습니다.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Palette.dim)
-                            }
-                            ForEach(history) { item in
-                                ActivityRow(item: item, showAmount: true)
-                                if item.id != history.last?.id {
-                                    Divider().overlay(Palette.hairline)
-                                }
-                            }
+                        Hairline().padding(.vertical, 16)
+                        HStack(spacing: 8) {
+                            StatTile(label: "투자 원금", value: Fmt.won(p.invested))
+                            StatTile(label: "예치금", value: Fmt.won(p.balance))
                         }
-                        .glassCard(padding: 16)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
+
+                    Card {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("받을 배당")
+                                    .font(Typo.caption)
+                                    .foregroundStyle(Palette.dim)
+                                Text(Fmt.won(p.claimable))
+                                    .font(Typo.amount(24))
+                                    .monospacedDigit()
+                                    .foregroundStyle(p.claimable > 0 ? Palette.up : Palette.ink)
+                                    .contentTransition(.numericText())
+                            }
+                            Spacer()
+                            AsyncButton {
+                                await store.act("claim-all")
+                            } label: {
+                                Text("모두 받기")
+                            }
+                            .buttonStyle(PillButtonStyle(kind: .brand))
+                            .disabled(p.claimable <= 0)
+                        }
+                        Hairline().padding(.vertical, 12)
+                        InfoRow(label: "지금까지 받은 배당", value: Fmt.won(p.claimed))
+                    }
+
+                    SectionHeader(title: "보유 상품")
+                    let held = p.holdings.filter { $0.units > 0 }
+                    if held.isEmpty {
+                        Card {
+                            Text("아직 보유한 상품이 없어요.")
+                                .font(Typo.label)
+                                .foregroundStyle(Palette.dim)
+                            Button("상품 둘러보기") { tab = .products }
+                                .buttonStyle(PillButtonStyle(kind: .brand))
+                                .padding(.top, 12)
+                        }
+                    }
+                    ForEach(held) { holding in
+                        if let asset = store.asset(holding.assetId) {
+                            HoldingCard(asset: asset, holding: holding)
+                        }
+                    }
+
+                    SectionHeader(title: "거래 내역")
+                    Card(padding: 16) {
+                        HStack(spacing: 8) {
+                            ForEach(HistoryFilter.allCases) { item in
+                                Button {
+                                    withAnimation(.snappy) { filter = item }
+                                } label: {
+                                    Text(item.rawValue)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(filter == item ? Palette.surface : Palette.sub)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 32)
+                                        .background(filter == item ? Palette.ink : Palette.sunken, in: .capsule)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Spacer()
+                        }
+                        .padding(.bottom, 6)
+                        if history.isEmpty {
+                            Text("거래 내역이 없어요.")
+                                .font(Typo.label)
+                                .foregroundStyle(Palette.dim)
+                                .padding(.vertical, 12)
+                        }
+                        ForEach(history) { item in
+                            ActivityRow(item: item, personal: true)
+                        }
+                    }
                 }
-                .refreshable { await store.refresh() }
             } else {
                 LoadingOrError()
             }
         }
-        .seaScreen()
         .navigationTitle("내 자산")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { AccountMenu() }
         }
-        .navigationDestination(for: Int.self) { AssetDetailView(assetId: $0) }
     }
 }
 
@@ -84,43 +203,38 @@ private struct HoldingCard: View {
     var holding: Holding
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            NavigationLink(value: asset.id) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(asset.name)
-                            .font(.headline)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 8)
-                        Text(Fmt.won(holding.units * asset.unitPrice))
-                            .font(.headline)
-                            .monospacedDigit()
-                    }
-                    Text("\(Fmt.units(holding.units)) · \(Fmt.yield(asset)) · 받은 배당 \(Fmt.won(holding.claimed))")
-                        .font(.caption)
-                        .foregroundStyle(Palette.dim)
-                }
+        let invested = holding.units * asset.unitPrice
+        Card(padding: 16) {
+            NavigationLink(value: AssetRoute(id: asset.id)) {
+                HoldingRow(asset: asset, holding: holding)
             }
             .buttonStyle(.plain)
-            Divider().overlay(Palette.hairline)
+            HStack(spacing: 8) {
+                StatTile(label: "배당수익률", value: Fmt.yield(asset), valueColor: asset.annualYield == nil ? Palette.dim : Palette.up)
+                StatTile(label: "누적 배당", value: Fmt.won(holding.earned))
+                StatTile(label: "수익률", value: invested > 0 ? Fmt.pct(Double(holding.earned) / Double(invested), digits: 2) : "0%")
+            }
+            .padding(.top, 8)
             HStack {
                 Text("받을 배당")
-                    .font(.subheadline)
+                    .font(.system(size: 14))
                     .foregroundStyle(Palette.dim)
                 Text(Fmt.won(holding.claimable))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .monospacedDigit()
+                    .foregroundStyle(holding.claimable > 0 ? Palette.up : Palette.ink)
                     .contentTransition(.numericText())
                 Spacer()
                 AsyncButton {
                     await store.act("claim", ["assetId": asset.id])
                 } label: {
-                    Text("받기").font(.subheadline.weight(.semibold))
+                    Text("받기")
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(PillButtonStyle(kind: .soft))
                 .disabled(holding.claimable <= 0)
             }
+            .padding(.horizontal, 4)
+            .padding(.top, 12)
         }
-        .glassCard()
     }
 }

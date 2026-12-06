@@ -1,0 +1,438 @@
+import SwiftUI
+
+/// Controls of the other participants: data collector, verifier, issuer, operator.
+///
+/// In production these are separate organisations with their own keys. Here
+/// they are demo keys behind the account server, so one person can run the
+/// whole cycle and watch the investor side react.
+struct ConsoleView: View {
+    @EnvironmentObject private var store: Store
+    @State private var selectedId: Int?
+
+    var body: some View {
+        Group {
+            if let state = store.state, let asset = state.assets.first(where: { $0.id == selectedId }) ?? state.assets.first {
+                Screen {
+                    Text("실제 서비스에서는 기관마다 따로 하는 일을 여기서 직접 실행해 볼 수 있어요.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.dim)
+                        .padding(.horizontal, 4)
+
+                    Menu {
+                        ForEach(state.assets) { item in
+                            Button(item.name) { selectedId = item.id }
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Thumb(asset: asset, size: 32)
+                            Text(asset.name)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Palette.dim)
+                        }
+                        .padding(14)
+                        .background(Palette.surface, in: .rect(cornerRadius: 18))
+                    }
+
+                    FlowCard(asset: asset)
+                    ReporterCard(asset: asset)
+                    VerifierCard(asset: asset)
+                    IssuerCard(asset: asset)
+                    OperatorCard(asset: asset, accounts: state.accounts, holders: store.holders(asset.id))
+
+                    SectionHeader(title: "기록")
+                    let items = state.activity.filter { $0.assetAddress == nil || $0.assetAddress == asset.address }
+                    Card(padding: 16) {
+                        if items.isEmpty {
+                            Text("아직 기록이 없어요.")
+                                .font(Typo.label)
+                                .foregroundStyle(Palette.dim)
+                        }
+                        ForEach(items.prefix(12)) { item in
+                            ActivityRow(item: item)
+                        }
+                    }
+                }
+            } else {
+                LoadingOrError()
+            }
+        }
+        .navigationTitle("데모 콘솔")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct FlowCard: View {
+    var asset: Asset
+
+    var body: some View {
+        let paid = asset.settledReports.reduce(0) { $0 + $1.investorAmount }
+        Card(padding: 16) {
+            HStack(spacing: 8) {
+                stage("제출", "\(asset.reports.count)건", tone: Palette.sub, active: false)
+                arrow
+                stage("대조", asset.waiting.flagged > 0 ? "보류 \(asset.waiting.flagged)" : "대기 \(asset.waiting.submitted)",
+                      tone: asset.waiting.flagged > 0 ? Palette.warn : Palette.brand,
+                      active: asset.waiting.submitted > 0 || asset.waiting.flagged > 0)
+                arrow
+                stage("정산", "대기 \(asset.waiting.verified)", tone: Palette.brand, active: asset.waiting.verified > 0)
+                arrow
+                stage("배당", Fmt.compactWon(paid), tone: Palette.up, active: false)
+            }
+        }
+    }
+
+    private var arrow: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(Palette.dim.opacity(0.6))
+    }
+
+    private func stage(_ title: String, _ figure: String, tone: Color, active: Bool) -> some View {
+        VStack(spacing: 4) {
+            Text(title)
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.dim)
+            Text(figure)
+                .font(.system(size: 14, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(active ? tone : Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct PartyCard<Content: View>: View {
+    var icon: String
+    var title: String
+    var subtitle: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        Card(padding: 18) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Palette.brand)
+                    .frame(width: 38, height: 38)
+                    .background(Palette.brandSoft, in: .circle)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(Typo.heading)
+                        .foregroundStyle(Palette.ink)
+                    Text(subtitle)
+                        .font(Typo.caption)
+                        .foregroundStyle(Palette.dim)
+                }
+            }
+            .padding(.bottom, 12)
+            content()
+        }
+    }
+}
+
+private struct TaskRow<Trailing: View>: View {
+    var title: String
+    var detail: String
+    var warn = false
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(warn ? Palette.warn : Palette.ink)
+                Text(detail)
+                    .font(Typo.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 6)
+            trailing()
+        }
+        .padding(12)
+        .background(warn ? Palette.warnSoft : Palette.sunken, in: .rect(cornerRadius: 14))
+        .padding(.bottom, 8)
+    }
+}
+
+private struct Footnote: View {
+    var text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.dim)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct ReporterCard: View {
+    @EnvironmentObject private var store: Store
+    var asset: Asset
+
+    var body: some View {
+        PartyCard(icon: "gauge.with.dots.needle.50percent", title: "데이터 수집기", subtitle: "설비 실적을 기간별로 제출") {
+            HStack(spacing: 8) {
+                AsyncButton {
+                    await store.act("process/submit", ["assetId": asset.id, "inflate": false])
+                } label: {
+                    Text("다음 실적 제출")
+                }
+                .buttonStyle(PillButtonStyle(kind: .brand))
+                AsyncButton {
+                    await store.act("process/submit", ["assetId": asset.id, "inflate": true])
+                } label: {
+                    Text("부풀린 실적 제출")
+                }
+                .buttonStyle(PillButtonStyle(kind: .soft))
+            }
+            .padding(.bottom, 10)
+            Footnote(text: "원본 자료의 해시가 함께 기록돼요. 부풀린 값을 넣으면 다음 단계에서 어떻게 걸리는지 볼 수 있습니다. 아직 끝나지 않은 기간이나 이미 낸 기간은 프로그램이 받지 않아요.")
+        }
+    }
+}
+
+private struct VerifierCard: View {
+    @EnvironmentObject private var store: Store
+    var asset: Asset
+
+    var body: some View {
+        let waiting = asset.reports.filter { $0.status == ReportStatus.submitted }
+        let flagged = asset.reports.filter { $0.status == ReportStatus.flagged }
+        PartyCard(icon: "checkmark.seal", title: "검증기관", subtitle: "독립 자료로 계산한 기준값과 대조") {
+            if waiting.isEmpty && flagged.isEmpty {
+                Footnote(text: "대조를 기다리는 실적이 없어요.")
+                    .padding(.bottom, 8)
+            }
+            ForEach(waiting) { report in
+                TaskRow(title: Fmt.period(report.start, report.end), detail: "보고 \(Fmt.metric(report.metric, unit: asset.metricUnit))") {
+                    AsyncButton {
+                        await store.act("process/verify", ["assetId": asset.id, "index": report.index])
+                    } label: {
+                        Text("대조")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .brand))
+                }
+            }
+            ForEach(flagged) { report in
+                TaskRow(
+                    title: "\(Fmt.period(report.start, report.end)) 보류",
+                    detail: "보고 \(Fmt.metric(report.metric, unit: asset.metricUnit)) · 기준 \(Fmt.metric(report.reference, unit: asset.metricUnit)) · 편차 \(Fmt.percent(bps: report.deviationBps))",
+                    warn: true
+                ) {
+                    VStack(spacing: 6) {
+                        AsyncButton {
+                            await store.act("process/resolve", ["assetId": asset.id, "index": report.index, "approve": true])
+                        } label: {
+                            Text("고쳐 승인")
+                        }
+                        .buttonStyle(PillButtonStyle(kind: .brand))
+                        AsyncButton {
+                            await store.act("process/resolve", ["assetId": asset.id, "index": report.index, "approve": false])
+                        } label: {
+                            Text("반려")
+                        }
+                        .buttonStyle(PillButtonStyle(kind: .danger))
+                    }
+                }
+            }
+            Footnote(text: "편차가 \(Fmt.percent(bps: asset.toleranceBps))를 넘으면 프로그램이 정산을 막아요.")
+        }
+    }
+}
+
+private struct IssuerCard: View {
+    @EnvironmentObject private var store: Store
+    var asset: Asset
+    @State private var showingNew = false
+
+    var body: some View {
+        let ready = asset.reports.filter { $0.status == ReportStatus.verified }
+        PartyCard(icon: "building.columns", title: "발행인", subtitle: "통과한 기간의 수익을 정산") {
+            if ready.isEmpty {
+                Footnote(text: "정산을 기다리는 기간이 없어요.")
+                    .padding(.bottom, 8)
+            }
+            ForEach(ready) { report in
+                TaskRow(title: Fmt.period(report.start, report.end), detail: "수익 \(Fmt.won(report.revenue))") {
+                    AsyncButton {
+                        await store.act("process/settle", ["assetId": asset.id, "index": report.index])
+                    } label: {
+                        Text("정산")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .brand))
+                }
+            }
+            Footnote(text: "통과하지 못한 기간은 정산할 수 없어요. 데모에서는 판매 대금이 들어온 것으로 보고 테스트 원화를 채웁니다.")
+            Button {
+                showingNew = true
+            } label: {
+                Label("새 상품 등록", systemImage: "plus")
+            }
+            .buttonStyle(PillButtonStyle(kind: .soft))
+            .padding(.top, 12)
+        }
+        .sheet(isPresented: $showingNew) {
+            NewAssetSheet()
+                .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+private struct NewAssetSheet: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var templateId = 0
+    @State private var name = ""
+    @State private var totalUnits = 36_000
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("유형", selection: $templateId) {
+                        ForEach(store.templates) { Text($0.label).tag($0.id) }
+                    }
+                    .pickerStyle(.segmented)
+                    TextField("상품 이름", text: $name)
+                    Stepper(value: $totalUnits, in: 1_000...1_000_000, step: 1_000) {
+                        HStack {
+                            Text("총 좌수")
+                            Spacer()
+                            Text(Fmt.units(totalUnits)).monospacedDigit()
+                        }
+                    }
+                } footer: {
+                    Text("1좌 10,000원. 발행, 보유 자격, 배당 계산은 모든 상품이 같은 규칙을 쓰고, 실적을 무엇으로 대조하느냐만 유형마다 달라요.")
+                }
+                Section {
+                    AsyncButton {
+                        let ok = await store.act("process/new-asset", ["template": templateId, "name": name, "totalUnits": totalUnits])
+                        if ok { dismiss() }
+                    } label: {
+                        Text("등록하고 수익권 토큰 만들기").frame(maxWidth: .infinity)
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .navigationTitle("새 상품 등록")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("닫기") { dismiss() }
+                }
+            }
+            .task {
+                await store.loadTemplates()
+                applyTemplate()
+            }
+            .onChange(of: templateId) { applyTemplate() }
+        }
+    }
+
+    private func applyTemplate() {
+        guard let template = store.templates.first(where: { $0.id == templateId }) else { return }
+        name = template.name
+        totalUnits = template.totalUnits
+    }
+}
+
+private struct OperatorCard: View {
+    @EnvironmentObject private var store: Store
+    var asset: Asset
+    var accounts: [AccountInfo]
+    var holders: [Holder]
+    @State private var from = ""
+    @State private var to = "investorC"
+    @State private var units = 10
+
+    var body: some View {
+        let source = holders.contains { $0.id == from } ? from : (holders.first?.id ?? "")
+        PartyCard(icon: "person.badge.shield.checkmark", title: "플랫폼 운영자", subtitle: "누가 보유할 수 있는지 관리") {
+            ForEach(accounts) { account in
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(account.label)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                        Text(account.status)
+                            .font(Typo.caption)
+                            .foregroundStyle(account.approved == true ? Palette.dim : Palette.warn)
+                    }
+                    Spacer()
+                    Menu {
+                        Button("일반투자자로 승인") { set(account.id, approved: true, professional: false) }
+                        Button("전문투자자로 승인") { set(account.id, approved: true, professional: true) }
+                        Button("자격 해제", role: .destructive) { set(account.id, approved: false, professional: account.professional ?? false) }
+                    } label: {
+                        Text("변경")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 34)
+                            .background(Palette.sunken, in: .capsule)
+                    }
+                }
+                .padding(.vertical, 5)
+            }
+            Hairline().padding(.vertical, 12)
+            Text("강제 이전")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+            Footnote(text: "법원 명령이나 키 분실처럼 보유자 서명 없이 옮겨야 할 때만 써요. 사유의 해시가 함께 기록됩니다.")
+                .padding(.top, 2)
+            HStack {
+                Text("보내는 계좌").font(.system(size: 14)).foregroundStyle(Palette.sub)
+                Spacer()
+                Picker("보내는 계좌", selection: Binding(get: { source }, set: { from = $0 })) {
+                    ForEach(holders) { Text("\($0.label) · \(Fmt.units($0.units))").tag($0.id) }
+                }
+                .labelsHidden()
+                .tint(Palette.ink)
+            }
+            .padding(.top, 8)
+            HStack {
+                Text("받는 계좌").font(.system(size: 14)).foregroundStyle(Palette.sub)
+                Spacer()
+                Picker("받는 계좌", selection: $to) {
+                    ForEach(accounts) { Text($0.label).tag($0.id) }
+                }
+                .labelsHidden()
+                .tint(Palette.ink)
+            }
+            HStack {
+                Stepper(value: $units, in: 10...100_000, step: 10) {
+                    Text(Fmt.units(units))
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.ink)
+                }
+            }
+            AsyncButton {
+                await store.act("process/force", ["assetId": asset.id, "from": source, "to": to, "units": units])
+            } label: {
+                Text("강제 이전 실행")
+            }
+            .buttonStyle(PillButtonStyle(kind: .danger))
+            .disabled(source.isEmpty || source == to)
+            .padding(.top, 8)
+        }
+    }
+
+    private func set(_ account: String, approved: Bool, professional: Bool) {
+        Task {
+            await store.act("process/investor", ["account": account, "approved": approved, "professional": professional])
+        }
+    }
+}

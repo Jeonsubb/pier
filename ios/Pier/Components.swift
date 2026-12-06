@@ -1,39 +1,183 @@
-import Charts
 import SwiftUI
 
-struct StatusChip: View {
-    var status: Int
+// MARK: Product imagery
 
-    private var color: Color {
-        switch status {
-        case ReportStatus.verified: return Palette.good
-        case ReportStatus.flagged: return Palette.warn
-        case ReportStatus.rejected: return Palette.bad
-        case ReportStatus.settled: return Palette.mint
-        default: return Palette.dim
+enum ProductPhoto {
+    /// Reference photos bundled with the app, chosen by asset type.
+    static func name(for asset: Asset) -> String {
+        switch asset.assetType {
+        case 0: return asset.id % 2 == 0 ? "photo-solar" : "photo-solar-2"
+        case 1: return "photo-ship"
+        default: return "photo-solar-2"
+        }
+    }
+}
+
+/// Square thumbnail used in lists, the way a broker app shows a company logo.
+struct Thumb: View {
+    var asset: Asset
+    var size: CGFloat = 44
+
+    var body: some View {
+        Image(ProductPhoto.name(for: asset))
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(.rect(cornerRadius: size * 0.28))
+    }
+}
+
+/// Label over a photo. Dark and translucent, so it reads on a bright sky too.
+struct PhotoLabel: View {
+    var parts: [String]
+
+    var body: some View {
+        Text(parts.joined(separator: " · "))
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(.black.opacity(0.46), in: .capsule)
+    }
+}
+
+// MARK: Small pieces
+
+struct Chip: View {
+    enum Tone { case neutral, brand, good, warn, bad }
+    var text: String
+    var tone: Tone = .neutral
+
+    private var colors: (Color, Color) {
+        switch tone {
+        case .neutral: return (Palette.sub, Palette.sunken)
+        case .brand: return (Palette.brand, Palette.brandSoft)
+        case .good: return (Palette.good, Palette.goodSoft)
+        case .warn: return (Palette.warn, Palette.warnSoft)
+        case .bad: return (Palette.bad, Palette.badSoft)
         }
     }
 
     var body: some View {
-        Text(Fmt.status(status))
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 9)
+        Text(text)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(colors.0)
+            .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(color.opacity(0.16), in: .capsule)
+            .background(colors.1, in: .rect(cornerRadius: 6))
     }
 }
 
-struct TypeTag: View {
-    var text: String
+struct StatusChip: View {
+    var status: Int
+
+    var body: some View {
+        Chip(text: Fmt.status(status), tone: tone)
+    }
+
+    private var tone: Chip.Tone {
+        switch status {
+        case ReportStatus.verified: return .good
+        case ReportStatus.flagged: return .warn
+        case ReportStatus.rejected: return .bad
+        case ReportStatus.settled: return .brand
+        default: return .neutral
+        }
+    }
+}
+
+struct ProgressBar: View {
+    var value: Double
+    var height: CGFloat = 6
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.sunken)
+                Capsule()
+                    .fill(Palette.brand)
+                    .frame(width: max(height, proxy.size.width * min(1, max(0, value))))
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// Label on the left, value on the right.
+struct InfoRow: View {
+    var label: String
+    var value: String
+    var valueColor: Color = Palette.ink
+    var bold = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+                .font(.system(size: 15))
+                .foregroundStyle(Palette.dim)
+            Spacer(minLength: 12)
+            Text(value)
+                .font(.system(size: 15, weight: bold ? .semibold : .regular))
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+                .foregroundStyle(valueColor)
+        }
+        .padding(.vertical, 7)
+    }
+}
+
+struct Hairline: View {
+    var body: some View {
+        Rectangle()
+            .fill(Palette.line)
+            .frame(height: 1)
+    }
+}
+
+/// Number in a tile: caption above, figure below.
+struct StatTile: View {
+    var label: String
+    var value: String
+    var valueColor: Color = Palette.ink
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(Typo.caption)
+                .foregroundStyle(Palette.dim)
+            Text(value)
+                .font(.system(size: 16, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(valueColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .contentTransition(.numericText())
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.sunken, in: .rect(cornerRadius: 14))
+    }
+}
+
+/// Gain line under an amount: "+77,495원 (0.5%)" in the gain color.
+struct GainText: View {
+    var amount: Int
+    var ratio: Double?
+    var size: CGFloat = 13
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Palette.mint)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Palette.mint.opacity(0.15), in: .rect(cornerRadius: 7))
+            .font(.system(size: size, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(amount > 0 ? Palette.up : Palette.dim)
+            .contentTransition(.numericText())
+    }
+
+    private var text: String {
+        guard amount > 0 else { return "배당 전" }
+        if let ratio { return "+\(Fmt.won(amount)) (\(Fmt.pct(ratio)))" }
+        return "+\(Fmt.won(amount))"
     }
 }
 
@@ -41,11 +185,11 @@ struct TypeTag: View {
 struct StepsView: View {
     var report: Report
 
+    private enum StepState { case done, next, todo, stop }
     private struct Step {
         var label: String
         var state: StepState
     }
-    private enum StepState { case done, next, todo, stop }
 
     private var steps: [Step] {
         let s = report.status
@@ -63,10 +207,9 @@ struct StepsView: View {
 
     private func color(_ state: StepState) -> Color {
         switch state {
-        case .done: return Palette.mint
-        case .next: return .white
+        case .done, .next: return Palette.brand
         case .stop: return Palette.warn
-        case .todo: return Palette.faint
+        case .todo: return Palette.line
         }
     }
 
@@ -76,16 +219,16 @@ struct StepsView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     ZStack(alignment: .leading) {
                         Capsule()
-                            .fill(step.state == .done ? Palette.mint : Palette.hairline)
+                            .fill(step.state == .done ? Palette.brand : Palette.line)
                             .frame(height: 2)
                         Circle()
-                            .fill(step.state == .next ? Color.clear : color(step.state))
+                            .fill(step.state == .next ? Palette.surface : color(step.state))
                             .stroke(color(step.state), lineWidth: step.state == .next ? 2 : 0)
                             .frame(width: 8, height: 8)
                     }
                     Text(step.label)
-                        .font(.caption2.weight(step.state == .stop ? .semibold : .regular))
-                        .foregroundStyle(step.state == .todo ? Palette.faint : color(step.state).opacity(step.state == .done ? 0.8 : 1))
+                        .font(.system(size: 11.5, weight: step.state == .stop ? .semibold : .regular))
+                        .foregroundStyle(step.state == .todo ? Palette.dim : step.state == .stop ? Palette.warn : Palette.sub)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -93,103 +236,91 @@ struct StepsView: View {
     }
 }
 
-/// Reported performance per period as bars, with the verifier's reference as a tick.
-struct ReportChart: View {
-    var asset: Asset
+// MARK: Activity
 
-    private var points: [Report] { Array(asset.reports.suffix(24)) }
-
-    private func color(_ status: Int) -> Color {
-        switch status {
-        case ReportStatus.settled: return Palette.mint
-        case ReportStatus.verified: return Palette.mint.opacity(0.6)
-        case ReportStatus.flagged: return Palette.warn
-        case ReportStatus.rejected: return Palette.bad
-        default: return Palette.faint
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Chart(points) { report in
-                BarMark(
-                    x: .value("기간", "\(report.index)"),
-                    y: .value("보고값", report.metric)
-                )
-                .foregroundStyle(color(report.status))
-                .cornerRadius(2)
-                if report.reference > 0 {
-                    PointMark(
-                        x: .value("기간", "\(report.index)"),
-                        y: .value("기준값", report.reference)
-                    )
-                    .symbol {
-                        Capsule()
-                            .fill(.white)
-                            .frame(width: 11, height: 2)
-                    }
-                }
-            }
-            .chartXAxis(.hidden)
-            .chartYAxis(.hidden)
-            .frame(height: 110)
-            HStack {
-                if let first = points.first, let last = points.last {
-                    Text(Fmt.period(first.start, first.end))
-                    Spacer()
-                    Text(Fmt.period(last.start, last.end))
-                }
-            }
-            .font(.caption2)
-            .foregroundStyle(Palette.faint)
-            Text("막대는 보고된 실적, 흰 선은 검증기관이 독립 자료로 계산한 기준값")
-                .font(.caption2)
-                .foregroundStyle(Palette.dim)
+enum ActivityStyle {
+    static func icon(_ item: Activity) -> (String, Color, Color) {
+        switch item.kind ?? "" {
+        case "SubmitReport": return ("doc.text.fill", Palette.sub, Palette.sunken)
+        case "VerifyReport":
+            return item.text.contains("보류")
+                ? ("exclamationmark.triangle.fill", Palette.warn, Palette.warnSoft)
+                : ("checkmark.seal.fill", Palette.good, Palette.goodSoft)
+        case "ResolveReport":
+            return item.text.contains("반려")
+                ? ("xmark.seal.fill", Palette.bad, Palette.badSoft)
+                : ("checkmark.seal.fill", Palette.good, Palette.goodSoft)
+        case "SettleReport": return ("wonsign.circle.fill", Palette.brand, Palette.brandSoft)
+        case "Claim": return ("wonsign.circle.fill", Palette.up, Palette.badSoft)
+        case "Subscribe": return ("plus.circle.fill", Palette.brand, Palette.brandSoft)
+        case "TransferUnits": return ("arrow.left.arrow.right.circle.fill", Palette.sub, Palette.sunken)
+        case "ForceTransfer": return ("exclamationmark.arrow.circlepath", Palette.warn, Palette.warnSoft)
+        case "SetInvestor": return ("person.crop.circle.badge.checkmark", Palette.sub, Palette.sunken)
+        case "CreateAsset": return ("building.2.fill", Palette.brand, Palette.brandSoft)
+        default: return ("circle.fill", Palette.dim, Palette.sunken)
         }
     }
 }
 
 struct ActivityRow: View {
+    @EnvironmentObject private var store: Store
     var item: Activity
-    var showAmount = false
+    /// In a personal history the amount matters more than who acted.
+    var personal = false
+
+    /// Report events only name the period, so say which product they are about.
+    private var productName: String? {
+        guard let kind = item.kind, kind.hasSuffix("Report"), let address = item.assetAddress else { return nil }
+        return store.state?.assets.first { $0.address == address }?.name
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if !showAmount {
-                        Text(item.actor)
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Palette.hairline, in: .rect(cornerRadius: 6))
-                    }
-                    Text(item.text)
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
+        let style = ActivityStyle.icon(item)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: style.0)
+                .font(.system(size: 17))
+                .foregroundStyle(style.1)
+                .frame(width: 38, height: 38)
+                .background(style.2, in: .circle)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.text)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let productName {
+                    Text(productName)
+                        .font(Typo.caption)
+                        .foregroundStyle(Palette.sub)
+                        .lineLimit(1)
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    if !personal {
+                        Text(item.actor)
+                    }
                     Text(Fmt.clock(item.time))
                     if let url = URL(string: item.explorer) {
                         Link("기록", destination: url)
+                            .foregroundStyle(Palette.brand)
                     }
                 }
-                .font(.caption2)
+                .font(Typo.caption)
                 .foregroundStyle(Palette.dim)
             }
             Spacer(minLength: 0)
-            if showAmount, let amount = item.amount {
-                Text("\(amount >= 0 ? "+" : "−")\(Fmt.won(abs(amount)))")
-                    .font(.subheadline.weight(.semibold))
+            if personal, let amount = item.amount {
+                Text("\(amount >= 0 ? "+" : "-")\(Fmt.won(abs(amount)))")
+                    .font(.system(size: 15, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(amount >= 0 ? Palette.up : Palette.mint)
+                    .foregroundStyle(amount >= 0 ? Palette.up : Palette.ink)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 10)
     }
 }
 
-/// Banner for the outcome of an action. Floats above everything on a pane of glass.
+// MARK: Notice and async button
+
+/// Result of an action, floating above the content on glass.
 struct NoticeBanner: View {
     var notice: Notice
 
@@ -198,20 +329,19 @@ struct NoticeBanner: View {
             Image(systemName: notice.isError ? "xmark.octagon.fill" : notice.isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(notice.isError ? Palette.bad : notice.isWarning ? Palette.warn : Palette.good)
             Text(notice.text)
-                .font(.subheadline.weight(.medium))
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             if let link = notice.link {
                 Spacer(minLength: 4)
                 Link("기록", destination: link)
-                    .font(.footnote.weight(.semibold))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.brand)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .glassEffect(
-            .regular.tint(notice.isError ? Palette.bad.opacity(0.35) : notice.isWarning ? Palette.warn.opacity(0.28) : Palette.teal.opacity(0.35)),
-            in: .rect(cornerRadius: 24)
-        )
+        .padding(.vertical, 13)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .padding(.horizontal, 16)
     }
 }
@@ -237,5 +367,29 @@ struct AsyncButton<Label: View>: View {
             }
         }
         .disabled(running)
+    }
+}
+
+/// Shown while the first load is in flight, or when the server cannot be reached.
+struct LoadingOrError: View {
+    @EnvironmentObject private var store: Store
+
+    var body: some View {
+        Group {
+            if let error = store.connectionError {
+                ContentUnavailableView {
+                    Label("연결하지 못했어요", systemImage: "wifi.slash")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("다시 시도") { Task { await store.refresh() } }
+                        .buttonStyle(PillButtonStyle(kind: .brand))
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.canvas)
     }
 }

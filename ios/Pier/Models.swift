@@ -18,8 +18,15 @@ struct AccountInfo: Codable, Identifiable, Hashable {
     var label: String
     var hint: String
     var status: String
+    var wallet: String?
     var approved: Bool?
     var professional: Bool?
+
+    /// Wallet address in the short form a bank app uses for account numbers.
+    var shortWallet: String {
+        guard let wallet, wallet.count > 10 else { return "" }
+        return "\(wallet.prefix(4))…\(wallet.suffix(4))"
+    }
 }
 
 struct Portfolio: Codable {
@@ -30,6 +37,12 @@ struct Portfolio: Codable {
     var approved: Bool
     var professional: Bool
     var holdings: [Holding]
+
+    /// Dividends earned so far, collected or not.
+    var earned: Int { claimed + claimable }
+    /// Holdings at cost, cash, and dividends waiting to be collected.
+    var total: Int { invested + balance + claimable }
+    var earnedRatio: Double? { invested > 0 ? Double(earned) / Double(invested) : nil }
 }
 
 struct Holding: Codable, Identifiable, Hashable {
@@ -38,6 +51,7 @@ struct Holding: Codable, Identifiable, Hashable {
     var claimable: Int
     var claimed: Int
     var id: Int { assetId }
+    var earned: Int { claimed + claimable }
 }
 
 struct Asset: Codable, Identifiable, Hashable {
@@ -70,6 +84,19 @@ struct Asset: Codable, Identifiable, Hashable {
 
     var soldRatio: Double { totalUnits > 0 ? Double(unitsSold) / Double(totalUnits) : 0 }
     var settledReports: [Report] { reports.filter { $0.status == ReportStatus.settled } }
+    var remainingUnits: Int { max(0, totalUnits - unitsSold) }
+    var pendingCount: Int { waiting.submitted + waiting.verified + waiting.flagged }
+
+    /// Investor payout of one settled period, per unit.
+    func perUnit(_ report: Report) -> Double {
+        unitsSold > 0 ? Double(report.investorAmount) / Double(unitsSold) : 0
+    }
+
+    /// A report over tolerance that is now verified or settled was corrected by the verifier.
+    func wasCorrected(_ report: Report) -> Bool {
+        report.deviationBps > toleranceBps
+            && (report.status == ReportStatus.verified || report.status == ReportStatus.settled)
+    }
 }
 
 struct Waiting: Codable, Hashable {
@@ -126,6 +153,7 @@ struct Holder: Codable, Identifiable, Hashable {
 struct Activity: Codable, Identifiable, Hashable {
     var signature: String
     var time: Int
+    var kind: String?
     var actor: String
     var text: String
     var assetAddress: String?
@@ -137,11 +165,11 @@ struct Activity: Codable, Identifiable, Hashable {
 
 struct ActionResult: Codable {
     var ok: Bool
-    var warn: Bool?
-    var text: String?
-    var error: String?
-    var signature: String?
-    var explorer: String?
+    var warn: Bool? = nil
+    var text: String? = nil
+    var error: String? = nil
+    var signature: String? = nil
+    var explorer: String? = nil
 }
 
 struct AssetTemplate: Codable, Identifiable, Hashable {

@@ -16,6 +16,43 @@ enum Fmt {
 
     static func won(_ value: Int) -> String { "\(number(value))원" }
 
+    /// Large amounts the way they are spoken: 6억 원, 5.2억 원, 1,234만 원.
+    static func compactWon(_ value: Int) -> String {
+        if value >= 100_000_000 {
+            let eok = Double(value) / 100_000_000
+            return eok == eok.rounded() ? "\(Int(eok))억 원" : String(format: "%.1f억 원", eok)
+        }
+        if value >= 10_000_000 {
+            return "\(number(value / 10_000))만 원"
+        }
+        return won(value)
+    }
+
+    /// 0.099 becomes "9.9%".
+    static func pct(_ ratio: Double, digits: Int = 1) -> String {
+        String(format: "%.\(digits)f%%", ratio * 100)
+    }
+
+    /// How often the asset pays out.
+    static func cycle(_ assetType: Int) -> String {
+        switch assetType {
+        case 0: return "매일 정산"
+        case 1: return "항차마다 정산"
+        default: return "기간마다 정산"
+        }
+    }
+
+    /// Day heading for a feed: 오늘, 어제, or the date.
+    static func dayHeading(_ unix: Int) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(unix))
+        if Calendar.current.isDateInToday(date) { return "오늘" }
+        if Calendar.current.isDateInYesterday(date) { return "어제" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ko_KR")
+        f.dateFormat = "M월 d일"
+        return f.string(from: date)
+    }
+
     static func units(_ value: Int) -> String { "\(number(value))좌" }
 
     static func percent(bps: Int) -> String {
@@ -24,7 +61,7 @@ enum Fmt {
     }
 
     static func yield(_ asset: Asset) -> String {
-        guard let y = asset.annualYield else { return "실적 쌓는 중" }
+        guard let y = asset.annualYield else { return "집계 중" }
         return String(format: "연 %.1f%%", y * 100)
     }
 
