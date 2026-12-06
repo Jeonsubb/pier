@@ -1,0 +1,18 @@
+{
+ "asset": "JAPY8ynweJqN6iDgoSJzErN9xRw89pz8uA8xGfSCCyuZ",
+ "leg": {
+  "id": "leg-2",
+  "distanceNm": 1570,
+  "averageSpeedKnots": 11.9
+ },
+ "method": "baselineKgPerNm x distance x (speed / referenceSpeed)^2 x contractedSavingRate",
+ "profile": {
+  "baselineKgPerNm": 95,
+  "referenceSpeedKnots": 12,
+  "contractedSavingRate": 0.08,
+  "fuelPricePerTonne": 800000,
+  "carbonCostPerTonneFuel": 180000
+ },
+ "baselineFuelKg": 146675,
+ "expectedSavingKg": 11734
+}

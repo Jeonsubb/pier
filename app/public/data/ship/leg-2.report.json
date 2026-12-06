@@ -1,0 +1,16 @@
+{
+ "asset": "JAPY8ynweJqN6iDgoSJzErN9xRw89pz8uA8xGfSCCyuZ",
+ "simulated": true,
+ "leg": {
+  "id": "leg-2",
+  "from": "싱가포르",
+  "to": "콜롬보",
+  "departure": "2026-09-22T05:31:57.651Z",
+  "arrival": "2026-09-27T17:30:47.767Z",
+  "distanceNm": 1570,
+  "averageSpeedKnots": 11.9,
+  "reportedFuelKg": 136608
+ },
+ "baselineFuelKg": 146675,
+ "savingKg": 10067
+}

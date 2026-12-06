@@ -1,0 +1,16 @@
+{
+ "asset": "JAPY8ynweJqN6iDgoSJzErN9xRw89pz8uA8xGfSCCyuZ",
+ "simulated": true,
+ "leg": {
+  "id": "leg-7",
+  "from": "수에즈",
+  "to": "싱가포르",
+  "departure": "2026-11-08T18:48:01.685Z",
+  "arrival": "2026-11-25T08:24:04.191Z",
+  "distanceNm": 5000,
+  "averageSpeedKnots": 12.58,
+  "reportedFuelKg": 477276
+ },
+ "baselineFuelKg": 522026,
+ "savingKg": 44750
+}

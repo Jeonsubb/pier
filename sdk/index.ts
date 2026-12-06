@@ -133,6 +133,11 @@ export class PierClient {
     return new PierClient(connection, keypairWallet(keypair));
   }
 
+  /** Account fetchers, loosely typed because the IDL is loaded as plain JSON. */
+  private get accounts(): any {
+    return this.program.account;
+  }
+
   get wallet(): PublicKey {
     return this.provider.wallet.publicKey;
   }
@@ -200,7 +205,7 @@ export class PierClient {
     input: CreateAssetInput,
     payoutMint: PublicKey,
   ): Promise<{ signature: string; asset: PublicKey; id: bigint }> {
-    const platform = await this.program.account.platform.fetch(pda.platform());
+    const platform = await this.accounts.platform.fetch(pda.platform());
     const id = BigInt(platform.assetCount.toString());
     const asset = pda.asset(id);
     const signature = await this.program.methods
@@ -239,7 +244,7 @@ export class PierClient {
   }
 
   async subscribe(asset: PublicKey, units: bigint | number): Promise<string> {
-    const a = await this.program.account.asset.fetch(asset);
+    const a = await this.accounts.asset.fetch(asset);
     return this.program.methods
       .subscribe(u64(units))
       .accountsPartial({
@@ -269,7 +274,7 @@ export class PierClient {
   }
 
   async withdrawRaise(asset: PublicKey, amount: bigint | number): Promise<string> {
-    const a = await this.program.account.asset.fetch(asset);
+    const a = await this.accounts.asset.fetch(asset);
     return this.program.methods
       .withdrawRaise(u64(amount))
       .accountsPartial({
@@ -284,7 +289,7 @@ export class PierClient {
   }
 
   async transferUnits(asset: PublicKey, to: PublicKey, units: bigint | number): Promise<string> {
-    const a = await this.program.account.asset.fetch(asset);
+    const a = await this.accounts.asset.fetch(asset);
     return this.program.methods
       .transferUnits(u64(units))
       .accountsPartial({
@@ -313,7 +318,7 @@ export class PierClient {
     units: bigint | number,
     reasonHash: number[],
   ): Promise<string> {
-    const a = await this.program.account.asset.fetch(asset);
+    const a = await this.accounts.asset.fetch(asset);
     return this.program.methods
       .forceTransfer(u64(units), reasonHash)
       .accountsPartial({
@@ -342,7 +347,7 @@ export class PierClient {
     asset: PublicKey,
     input: SubmitReportInput,
   ): Promise<{ signature: string; report: PublicKey; index: bigint }> {
-    const a = await this.program.account.asset.fetch(asset);
+    const a = await this.accounts.asset.fetch(asset);
     const index = BigInt(a.reportCount.toString());
     const report = pda.report(asset, index);
     const signature = await this.program.methods
@@ -392,7 +397,7 @@ export class PierClient {
   }
 
   async settleReport(asset: PublicKey, index: bigint | number): Promise<string> {
-    const a = await this.program.account.asset.fetch(asset);
+    const a = await this.accounts.asset.fetch(asset);
     const splitAccounts = await Promise.all(
       (a.splits as SplitInput[]).map(async (split) => ({
         pubkey: await this.payoutAccount(a.payoutMint, split.recipient),
@@ -417,7 +422,7 @@ export class PierClient {
   }
 
   async claim(asset: PublicKey): Promise<string> {
-    const a = await this.program.account.asset.fetch(asset);
+    const a = await this.accounts.asset.fetch(asset);
     return this.program.methods
       .claim()
       .accountsPartial({
@@ -435,38 +440,38 @@ export class PierClient {
   // ----- reads -----
 
   fetchPlatform() {
-    return this.program.account.platform.fetchNullable(pda.platform());
+    return this.accounts.platform.fetchNullable(pda.platform());
   }
 
   fetchAsset(asset: PublicKey) {
-    return this.program.account.asset.fetch(asset);
+    return this.accounts.asset.fetch(asset);
   }
 
   async fetchAssets(): Promise<{ publicKey: PublicKey; account: any }[]> {
-    const all = await this.program.account.asset.all();
+    const all = await this.accounts.asset.all();
     return all.sort((x: any, y: any) => Number(x.account.id) - Number(y.account.id));
   }
 
   async fetchReports(asset: PublicKey): Promise<{ publicKey: PublicKey; account: any }[]> {
-    const a = await this.program.account.asset.fetch(asset);
+    const a = await this.accounts.asset.fetch(asset);
     const count = Number(a.reportCount);
     const keys = Array.from({ length: count }, (_, i) => pda.report(asset, i));
-    const accounts = await this.program.account.report.fetchMultiple(keys);
+    const accounts = await this.accounts.report.fetchMultiple(keys);
     return keys
       .map((publicKey, i) => ({ publicKey, account: accounts[i] }))
       .filter((r) => r.account);
   }
 
   fetchPosition(asset: PublicKey, wallet: PublicKey) {
-    return this.program.account.position.fetchNullable(pda.position(asset, wallet));
+    return this.accounts.position.fetchNullable(pda.position(asset, wallet));
   }
 
   fetchInvestor(wallet: PublicKey) {
-    return this.program.account.investorRecord.fetchNullable(pda.investor(wallet));
+    return this.accounts.investorRecord.fetchNullable(pda.investor(wallet));
   }
 
   fetchIssuer(wallet: PublicKey) {
-    return this.program.account.issuerRecord.fetchNullable(pda.issuer(wallet));
+    return this.accounts.issuerRecord.fetchNullable(pda.issuer(wallet));
   }
 
   /** What a holder could claim right now: stored pending plus what accrued since. */

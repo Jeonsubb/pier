@@ -1,0 +1,17 @@
+{
+ "kind": "ship-energy-saving-device",
+ "title": "벌크선 풍력 보조 추진 장치 개조",
+ "profile": {
+  "baselineKgPerNm": 95,
+  "referenceSpeedKnots": 12,
+  "contractedSavingRate": 0.08,
+  "fuelPricePerTonne": 800000,
+  "carbonCostPerTonneFuel": 180000
+ },
+ "note": "데모용 가상 선박입니다. 항차, 연료 소모, 단가는 모의값입니다.",
+ "verification": {
+  "reported": "항차별 실제 연료 소모로 계산한 절감량",
+  "reference": "항차 거리와 속력으로 다시 계산한 기준 소모량 x 계약 절감률",
+  "split": "절감액을 투자자 60%, 용선자 25%, 선주 15%로 나눔"
+ }
+}

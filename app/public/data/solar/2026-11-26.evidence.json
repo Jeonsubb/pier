@@ -1,0 +1,112 @@
+{
+ "asset": "2PA74dj19RHtpcUqbraM5K8rhKR5NezfGh5aVdSbaux5",
+ "day": "2026-11-26",
+ "source": "https://api.open-meteo.com/v1/forecast?latitude=35.1&longitude=128.85&start_date=2026-11-26&end_date=2026-11-26&hourly=shortwave_radiation&timezone=Asia%2FSeoul",
+ "method": "capacityKw x (W/m2 / 1000) x performanceRatio, summed over the day",
+ "site": {
+  "latitude": 35.1,
+  "longitude": 128.85,
+  "capacityKw": 500,
+  "performanceRatio": 0.8,
+  "pricePerKwh": 160
+ },
+ "hourly": [
+  {
+   "time": "2026-11-26T00:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T01:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T02:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T03:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T04:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T05:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T06:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T07:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T08:00",
+   "wattsPerM2": 28
+  },
+  {
+   "time": "2026-11-26T09:00",
+   "wattsPerM2": 161
+  },
+  {
+   "time": "2026-11-26T10:00",
+   "wattsPerM2": 312
+  },
+  {
+   "time": "2026-11-26T11:00",
+   "wattsPerM2": 453
+  },
+  {
+   "time": "2026-11-26T12:00",
+   "wattsPerM2": 519
+  },
+  {
+   "time": "2026-11-26T13:00",
+   "wattsPerM2": 504
+  },
+  {
+   "time": "2026-11-26T14:00",
+   "wattsPerM2": 463
+  },
+  {
+   "time": "2026-11-26T15:00",
+   "wattsPerM2": 360
+  },
+  {
+   "time": "2026-11-26T16:00",
+   "wattsPerM2": 214
+  },
+  {
+   "time": "2026-11-26T17:00",
+   "wattsPerM2": 69
+  },
+  {
+   "time": "2026-11-26T18:00",
+   "wattsPerM2": 1
+  },
+  {
+   "time": "2026-11-26T19:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T20:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T21:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T22:00",
+   "wattsPerM2": 0
+  },
+  {
+   "time": "2026-11-26T23:00",
+   "wattsPerM2": 0
+  }
+ ],
+ "expectedWh": 1233600
+}

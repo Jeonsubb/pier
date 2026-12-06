@@ -1,0 +1,16 @@
+{
+ "asset": "JAPY8ynweJqN6iDgoSJzErN9xRw89pz8uA8xGfSCCyuZ",
+ "simulated": true,
+ "leg": {
+  "id": "leg-4",
+  "from": "수에즈",
+  "to": "로테르담",
+  "departure": "2026-10-12T19:39:26.167Z",
+  "arrival": "2026-10-24T07:31:35.751Z",
+  "distanceNm": 3300,
+  "averageSpeedKnots": 11.96,
+  "reportedFuelKg": 287887
+ },
+ "baselineFuelKg": 311413,
+ "savingKg": 23526
+}

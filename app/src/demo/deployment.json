@@ -1,0 +1,17 @@
+{
+  "cluster": "localnet",
+  "rpcUrl": "http://127.0.0.1:28899",
+  "programId": "FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3",
+  "payoutMint": "25po5D8czE1dMtBUrTDwECJKLRsuCTr1WKfFNFkUnzpo",
+  "assets": {
+    "solar": {
+      "id": 0,
+      "address": "2PA74dj19RHtpcUqbraM5K8rhKR5NezfGh5aVdSbaux5"
+    },
+    "ship": {
+      "id": 1,
+      "address": "JAPY8ynweJqN6iDgoSJzErN9xRw89pz8uA8xGfSCCyuZ"
+    }
+  },
+  "seededAt": "2026-12-06T17:34:48.765Z"
+}

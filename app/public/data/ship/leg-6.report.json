@@ -1,0 +1,16 @@
+{
+ "asset": "JAPY8ynweJqN6iDgoSJzErN9xRw89pz8uA8xGfSCCyuZ",
+ "simulated": true,
+ "leg": {
+  "id": "leg-6",
+  "from": "알헤시라스",
+  "to": "수에즈",
+  "departure": "2026-10-31T19:29:49.200Z",
+  "arrival": "2026-11-07T06:48:01.685Z",
+  "distanceNm": 1950,
+  "averageSpeedKnots": 12.56,
+  "reportedFuelKg": 187627
+ },
+ "baselineFuelKg": 202943,
+ "savingKg": 15316
+}

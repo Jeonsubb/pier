@@ -1,0 +1,17 @@
+{
+ "kind": "rooftop-solar",
+ "title": "미음산단 물류창고 지붕 태양광 1호",
+ "site": {
+  "latitude": 35.1,
+  "longitude": 128.85,
+  "capacityKw": 500,
+  "performanceRatio": 0.8,
+  "pricePerKwh": 160
+ },
+ "note": "데모용 가상 설비입니다. 설비 용량, 단가, 성능비는 가정값입니다.",
+ "verification": {
+  "reported": "계량기 발전량 (데모에서는 모의값)",
+  "reference": "Open-Meteo 시간별 일사량으로 계산한 기대 발전량",
+  "formula": "기대 발전량 = 설비 용량 x (일사량 / 1000) x 성능비"
+ }
+}

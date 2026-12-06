@@ -2,21 +2,37 @@
   "name": "pier",
   "private": true,
   "license": "MIT",
-  "type": "commonjs",
+  "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:local": "./scripts/test-local.sh",
     "e2e": "tsx scripts/e2e.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.1.2",
     "@solana/spl-token": "^0.4.9",
-    "@solana/web3.js": "^1.98.0"
+    "@solana/web3.js": "^1.98.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "buffer": "^6.0.3"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "tsx": "^4.19.0",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vite": "^7.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
-  }
+  },
+  "browserslist": [
+    "chrome >= 110",
+    "safari >= 16",
+    "firefox >= 115"
+  ]
 }
