@@ -721,6 +721,7 @@
         },
         {
           "name": "asset",
+          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -1074,7 +1075,10 @@
     {
       "name": "submit_report",
       "docs": [
-        "The asset's data source reports one period of performance and revenue."
+        "The asset's data source reports one period of performance and revenue.",
+        "",
+        "A period can be reported only after it has ended, and periods must not",
+        "overlap, so the same day or voyage cannot be reported twice."
       ],
       "discriminator": [
         27,
@@ -1670,6 +1674,7 @@
         },
         {
           "name": "asset",
+          "writable": true,
           "pda": {
             "seeds": [
               {
@@ -2084,26 +2089,36 @@
     },
     {
       "code": 6009,
+      "name": "PeriodNotOver",
+      "msg": "The reporting period has not ended yet"
+    },
+    {
+      "code": 6010,
+      "name": "PeriodOverlaps",
+      "msg": "The period overlaps one that was already reported"
+    },
+    {
+      "code": 6011,
       "name": "NoUnitsOutstanding",
       "msg": "No units outstanding"
     },
     {
-      "code": 6010,
+      "code": 6012,
       "name": "NothingToClaim",
       "msg": "Nothing to claim"
     },
     {
-      "code": 6011,
+      "code": 6013,
       "name": "StringTooLong",
       "msg": "String too long"
     },
     {
-      "code": 6012,
+      "code": 6014,
       "name": "InvalidArgument",
       "msg": "Invalid argument"
     },
     {
-      "code": 6013,
+      "code": 6015,
       "name": "MathOverflow",
       "msg": "Math overflow"
     }
@@ -2232,6 +2247,13 @@
           {
             "name": "report_count",
             "type": "u64"
+          },
+          {
+            "name": "last_period_end",
+            "docs": [
+              "End of the latest reported period. A new report must start at or after it."
+            ],
+            "type": "i64"
           },
           {
             "name": "total_metric_verified",

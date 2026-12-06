@@ -3,8 +3,9 @@
 # The validator is started and stopped inside this one script on purpose.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$HOME/.cargo/bin:$HOME/.local/share/solana/install/active_release/bin:$PATH"
-BASE="${PORT_BASE:-28}"
+TOOLS_HOME="${PIER_TOOLS_HOME:-$(cd ../.. && pwd)}"
+export PATH="$TOOLS_HOME/.local/share/solana/install/active_release/bin:$TOOLS_HOME/.cargo/bin:$PATH"
+BASE="${PORT_BASE:-38}"
 RPC_URL="http://127.0.0.1:${BASE}899"
 LEDGER="test-ledger-${BASE}"
 PROGRAM_ID="$(solana address -k target/deploy/pier-keypair.json)"
@@ -23,4 +24,4 @@ for _ in $(seq 1 40); do
   if solana -u "$RPC_URL" cluster-version >/dev/null 2>&1; then break; fi
   sleep 1
 done
-RPC_URL="$RPC_URL" npx tsx scripts/e2e.ts
+RPC_URL="$RPC_URL" node --import tsx scripts/e2e.ts

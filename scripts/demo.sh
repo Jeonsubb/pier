@@ -48,7 +48,9 @@ fi
 
 if [ -n "$RESET" ]; then
   echo "데모 데이터를 넣습니다 (1~2분)"
-  RPC_URL="$RPC_URL" npx tsx scripts/seed.ts
+  RPC_URL="$RPC_URL" node --import tsx scripts/seed.ts
+  # The web console bundles the addresses of this deployment, so rebuild it.
+  npx vite build >/dev/null
 fi
 
 [ -d dist ] || npx vite build >/dev/null

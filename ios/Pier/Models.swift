@@ -137,6 +137,7 @@ struct Activity: Codable, Identifiable, Hashable {
 
 struct ActionResult: Codable {
     var ok: Bool
+    var warn: Bool?
     var text: String?
     var error: String?
     var signature: String?

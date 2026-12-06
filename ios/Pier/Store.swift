@@ -6,6 +6,8 @@ struct Notice: Identifiable, Equatable {
     let id = UUID()
     var text: String
     var isError: Bool
+    /// The action went through, but the outcome needs attention (for example a held report).
+    var isWarning = false
     var link: URL?
 }
 
@@ -95,7 +97,8 @@ final class Store: ObservableObject {
             let (data, _) = try await URLSession.shared.data(for: request)
             let result = try JSONDecoder().decode(ActionResult.self, from: data)
             if result.ok {
-                show(result.text ?? "처리했습니다", isError: false, link: result.explorer.flatMap(URL.init(string:)))
+                show(result.text ?? "처리했습니다", isError: false, isWarning: result.warn ?? false,
+                     link: result.explorer.flatMap(URL.init(string:)))
             } else {
                 show(result.error ?? "처리하지 못했습니다", isError: true)
             }
@@ -107,11 +110,11 @@ final class Store: ObservableObject {
         }
     }
 
-    func show(_ text: String, isError: Bool, link: URL? = nil) {
-        let next = Notice(text: text, isError: isError, link: link)
+    func show(_ text: String, isError: Bool, isWarning: Bool = false, link: URL? = nil) {
+        let next = Notice(text: text, isError: isError, isWarning: isWarning, link: link)
         withAnimation(.spring(duration: 0.35)) { notice = next }
         Task {
-            try? await Task.sleep(for: .seconds(isError ? 5 : 3.5))
+            try? await Task.sleep(for: .seconds(isError || isWarning ? 5 : 3.5))
             if notice?.id == next.id {
                 withAnimation(.easeOut(duration: 0.25)) { notice = nil }
             }

@@ -3,7 +3,7 @@
  "leg": {
   "id": "leg-6",
   "distanceNm": 1950,
-  "averageSpeedKnots": 12.56
+  "averageSpeedKnots": 11.78
  },
  "method": "baselineKgPerNm x distance x (speed / referenceSpeed)^2 x contractedSavingRate",
  "profile": {
@@ -13,6 +13,6 @@
   "fuelPricePerTonne": 800000,
   "carbonCostPerTonneFuel": 180000
  },
- "baselineFuelKg": 202943,
- "expectedSavingKg": 16235
+ "baselineFuelKg": 178520,
+ "expectedSavingKg": 14282
 }

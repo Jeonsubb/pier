@@ -24,7 +24,7 @@ struct MoreView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(account.label).font(.headline)
-                                        Text("\(account.status) · \(account.hint)")
+                                        Text(account.status)
                                             .font(.caption)
                                             .foregroundStyle(Palette.dim)
                                     }

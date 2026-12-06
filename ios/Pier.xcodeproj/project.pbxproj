@@ -12,6 +12,7 @@
 		4C1DAFB9F15D40C00A461BF5 /* MoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 839DDE79EDD1C87903227E1E /* MoreView.swift */; };
 		5AB9362AB32EC1BE34D04A86 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E428D76B343FC571A9F2C42B /* Assets.xcassets */; };
 		63B2387A8EEEFD868C2CA0AA /* PierApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80F3FF77B9998E14CA6335DE /* PierApp.swift */; };
+		6C76AF6156450C4CBE96B433 /* WalkthroughTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BF59F56C216C110F33108B /* WalkthroughTests.swift */; };
 		88D30D818BC4CE949B6A63F5 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = E66C22982689C362EBC94E20 /* Models.swift */; };
 		9B5284E08A7C487784726589 /* AssetDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D05EFEAB3F4268E6EDE67198 /* AssetDetailView.swift */; };
 		B40A565DC78125E2CFCB7A8D /* ProcessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02772E89DE30F90EF55B448E /* ProcessView.swift */; };
@@ -20,6 +21,16 @@
 		E789A334B71978BA52F0B052 /* MyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE945D44822DE62F30B32A52 /* MyView.swift */; };
 		F5C30F51021F0F4D6D9AE6B6 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F95758D481F155EB5426823D /* HomeView.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		3DCD1C087E5E3CFFD296C671 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E7696AE796DAB241A56AB415 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A4B9F392B006A9A5862EABCC;
+			remoteInfo = Pier;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		02772E89DE30F90EF55B448E /* ProcessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessView.swift; sourceTree = "<group>"; };
@@ -31,8 +42,10 @@
 		B25ACBF42D017E90D09FD627 /* Pier.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Pier.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BE945D44822DE62F30B32A52 /* MyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyView.swift; sourceTree = "<group>"; };
 		D05EFEAB3F4268E6EDE67198 /* AssetDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetDetailView.swift; sourceTree = "<group>"; };
+		D45939DB5363F8BA30AE2561 /* PierUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PierUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D64B7695FA4E0FACCA386BF1 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		E428D76B343FC571A9F2C42B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E4BF59F56C216C110F33108B /* WalkthroughTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkthroughTests.swift; sourceTree = "<group>"; };
 		E66C22982689C362EBC94E20 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		F95758D481F155EB5426823D /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -42,6 +55,7 @@
 			isa = PBXGroup;
 			children = (
 				E8E105A3558C1E05CA45DF03 /* Pier */,
+				C8389A8909455E6E519F6FC5 /* PierUITests */,
 				A628F75648953F26C0DE511B /* Products */,
 			);
 			sourceTree = "<group>";
@@ -50,8 +64,17 @@
 			isa = PBXGroup;
 			children = (
 				B25ACBF42D017E90D09FD627 /* Pier.app */,
+				D45939DB5363F8BA30AE2561 /* PierUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		C8389A8909455E6E519F6FC5 /* PierUITests */ = {
+			isa = PBXGroup;
+			children = (
+				E4BF59F56C216C110F33108B /* WalkthroughTests.swift */,
+			);
+			path = PierUITests;
 			sourceTree = "<group>";
 		};
 		E8E105A3558C1E05CA45DF03 /* Pier */ = {
@@ -76,6 +99,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		666EBBC38FE1C69CAA88E0D5 /* PierUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 98ADA07F8134A40441298619 /* Build configuration list for PBXNativeTarget "PierUITests" */;
+			buildPhases = (
+				BF958899B53B8865BB94DCD0 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E327E8F9D35E1D91A9570E65 /* PBXTargetDependency */,
+			);
+			name = PierUITests;
+			packageProductDependencies = (
+			);
+			productName = PierUITests;
+			productReference = D45939DB5363F8BA30AE2561 /* PierUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		A4B9F392B006A9A5862EABCC /* Pier */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = C71679855BAB86C2E120DA07 /* Build configuration list for PBXNativeTarget "Pier" */;
@@ -103,6 +144,9 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					666EBBC38FE1C69CAA88E0D5 = {
+						TestTargetID = A4B9F392B006A9A5862EABCC;
+					};
 					A4B9F392B006A9A5862EABCC = {
 						ProvisioningStyle = Automatic;
 					};
@@ -123,6 +167,7 @@
 			projectRoot = "";
 			targets = (
 				A4B9F392B006A9A5862EABCC /* Pier */,
+				666EBBC38FE1C69CAA88E0D5 /* PierUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -139,6 +184,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		BF958899B53B8865BB94DCD0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6C76AF6156450C4CBE96B433 /* WalkthroughTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		F980303DF9A646A6715F62D1 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -158,6 +211,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E327E8F9D35E1D91A9570E65 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A4B9F392B006A9A5862EABCC /* Pier */;
+			targetProxy = 3DCD1C087E5E3CFFD296C671 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		16D697B2F5E2C31C2AFC329A /* Release */ = {
@@ -213,6 +274,24 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		1C2917C0664083D54CB9E500 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = kr.pier.demo.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Pier;
 			};
 			name = Release;
 		};
@@ -323,6 +402,24 @@
 			};
 			name = Release;
 		};
+		B37FDDC54988D61B007FA78A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = kr.pier.demo.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Pier;
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -331,6 +428,15 @@
 			buildConfigurations = (
 				693BE5C1C837FFAFC3131E59 /* Debug */,
 				16D697B2F5E2C31C2AFC329A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		98ADA07F8134A40441298619 /* Build configuration list for PBXNativeTarget "PierUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B37FDDC54988D61B007FA78A /* Debug */,
+				1C2917C0664083D54CB9E500 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

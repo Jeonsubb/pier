@@ -199,12 +199,14 @@ async function main() {
 
   console.log("report 0: within tolerance");
   const now = Math.floor(Date.now() / 1000);
+  const day = 86_400;
+  const base = now - 10 * day; // three finished days, well in the past
   await expectFailure(
     "a report from a key that is not the data source",
     () =>
       as(issuer).submitReport(asset, {
-        periodStart: now - 86_400,
-        periodEnd: now,
+        periodStart: base,
+        periodEnd: base + day,
         metric: 1_000,
         revenue: 1_000_000,
         dataHash: sha256("r0"),
@@ -212,14 +214,40 @@ async function main() {
       }),
     "Unauthorized",
   );
+  await expectFailure(
+    "a report for a period that has not ended",
+    () =>
+      as(reporter).submitReport(asset, {
+        periodStart: now,
+        periodEnd: now + day,
+        metric: 1_000,
+        revenue: 1_000_000,
+        dataHash: sha256("future"),
+        dataUri: "",
+      }),
+    "PeriodNotOver",
+  );
   await as(reporter).submitReport(asset, {
-    periodStart: now - 86_400,
-    periodEnd: now,
+    periodStart: base,
+    periodEnd: base + day,
     metric: 1_000,
     revenue: 1_000_000,
     dataHash: sha256("r0"),
     dataUri: "https://example.org/r0.csv",
   });
+  await expectFailure(
+    "reporting the same period twice",
+    () =>
+      as(reporter).submitReport(asset, {
+        periodStart: base,
+        periodEnd: base + day,
+        metric: 1_000,
+        revenue: 1_000_000,
+        dataHash: sha256("r0-again"),
+        dataUri: "",
+      }),
+    "PeriodOverlaps",
+  );
   await expectFailure("settling before verification", () => as(issuer).settleReport(asset, 0), "WrongReportStatus");
   await as(verifier).verifyReport(asset, 0, 1_020, sha256("e0"), "https://example.org/e0.json");
   let reports = await as(issuer).fetchReports(asset);
@@ -251,8 +279,8 @@ async function main() {
 
   console.log("report 1: outside tolerance");
   await as(reporter).submitReport(asset, {
-    periodStart: now,
-    periodEnd: now + 86_400,
+    periodStart: base + day,
+    periodEnd: base + 2 * day,
     metric: 1_500,
     revenue: 1_500_000,
     dataHash: sha256("r1"),
@@ -277,8 +305,8 @@ async function main() {
 
   console.log("report 2: rejected");
   await as(reporter).submitReport(asset, {
-    periodStart: now + 86_400,
-    periodEnd: now + 2 * 86_400,
+    periodStart: base + 2 * day,
+    periodEnd: base + 3 * day,
     metric: 9_000,
     revenue: 9_000_000,
     dataHash: sha256("r2"),
@@ -288,6 +316,19 @@ async function main() {
   await as(verifier).resolveReport(asset, 2, false, 0, 0, sha256("n2"));
   await expectFailure("settling a rejected report", () => as(issuer).settleReport(asset, 2), "WrongReportStatus");
   ok("rejected report never pays out");
+  // Rejecting the latest report frees its period for a corrected one.
+  await as(reporter).submitReport(asset, {
+    periodStart: base + 2 * day,
+    periodEnd: base + 3 * day,
+    metric: 1_010,
+    revenue: 1_000_000,
+    dataHash: sha256("r2-corrected"),
+    dataUri: "",
+  });
+  await as(verifier).verifyReport(asset, 3, 1_000, sha256("e3"), "");
+  reports = await as(issuer).fetchReports(asset);
+  assert.equal(reports[3].account.status, ReportStatus.Verified);
+  ok("a corrected report can replace the rejected one for the same period");
 
   console.log("forced transfer");
   await expectFailure(

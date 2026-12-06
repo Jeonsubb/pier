@@ -36,3 +36,29 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: YES
+  PierUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PierUITests
+    dependencies:
+      - target: Pier
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: kr.pier.demo.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Pier
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  Pier:
+    build:
+      targets:
+        Pier: all
+        PierUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PierUITests

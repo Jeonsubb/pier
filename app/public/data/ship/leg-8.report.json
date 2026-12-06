@@ -5,12 +5,12 @@
   "id": "leg-8",
   "from": "싱가포르",
   "to": "부산",
-  "departure": "2026-11-26T20:24:04.191Z",
-  "arrival": "2026-12-05T21:44:07.741Z",
+  "departure": "2026-10-14T11:40:42.285Z",
+  "arrival": "2026-10-23T13:08:32.010Z",
   "distanceNm": 2500,
   "averageSpeedKnots": 11.5,
-  "reportedFuelKg": 203201
+  "reportedFuelKg": 202358
  },
  "baselineFuelKg": 218121,
- "savingKg": 14920
+ "savingKg": 15763
 }

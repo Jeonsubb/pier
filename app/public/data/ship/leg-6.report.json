@@ -5,12 +5,12 @@
   "id": "leg-6",
   "from": "알헤시라스",
   "to": "수에즈",
-  "departure": "2026-10-31T19:29:49.200Z",
-  "arrival": "2026-11-07T06:48:01.685Z",
+  "departure": "2026-09-17T11:55:05.963Z",
+  "arrival": "2026-09-24T09:28:16.887Z",
   "distanceNm": 1950,
-  "averageSpeedKnots": 12.56,
-  "reportedFuelKg": 187627
+  "averageSpeedKnots": 11.78,
+  "reportedFuelKg": 161492
  },
- "baselineFuelKg": 202943,
- "savingKg": 15316
+ "baselineFuelKg": 178520,
+ "savingKg": 17028
 }

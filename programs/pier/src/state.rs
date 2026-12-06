@@ -114,6 +114,8 @@ pub struct Asset {
 
     pub acc_per_unit: u128,
     pub report_count: u64,
+    /// End of the latest reported period. A new report must start at or after it.
+    pub last_period_end: i64,
     pub total_metric_verified: u64,
     pub total_revenue_settled: u64,
     pub total_to_investors: u64,

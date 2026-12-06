@@ -5,12 +5,12 @@
   "id": "leg-5",
   "from": "로테르담",
   "to": "알헤시라스",
-  "departure": "2026-10-25T19:31:35.751Z",
-  "arrival": "2026-10-30T07:29:49.200Z",
+  "departure": "2026-09-11T11:56:52.514Z",
+  "arrival": "2026-09-15T23:55:05.963Z",
   "distanceNm": 1350,
   "averageSpeedKnots": 12.5,
-  "reportedFuelKg": 116199
+  "reportedFuelKg": 125953
  },
  "baselineFuelKg": 139160,
- "savingKg": 22961
+ "savingKg": 13207
 }

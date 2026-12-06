@@ -351,23 +351,29 @@ private struct OperatorCard: View {
             Text("강제 이전 (법원 명령, 키 분실)")
                 .font(.caption)
                 .foregroundStyle(Palette.dim)
-            HStack(spacing: 8) {
+            HStack {
+                Text("보내는 보유자").font(.subheadline)
+                Spacer()
                 Picker("보내는 보유자", selection: Binding(get: { source }, set: { from = $0 })) {
-                    ForEach(holders) { Text("\($0.label) \(Fmt.units($0.units))").tag($0.id) }
+                    ForEach(holders) { Text("\($0.label) · \(Fmt.units($0.units))").tag($0.id) }
                 }
                 .labelsHidden()
-                Image(systemName: "arrow.right")
-                    .font(.caption)
-                    .foregroundStyle(Palette.dim)
+            }
+            HStack {
+                Text("받는 보유자").font(.subheadline)
+                Spacer()
                 Picker("받는 보유자", selection: $to) {
                     ForEach(accounts) { Text($0.label).tag($0.id) }
                 }
                 .labelsHidden()
             }
+            Stepper(value: $units, in: 10...100_000, step: 10) {
+                Text(Fmt.units(units))
+                    .font(.subheadline)
+                    .monospacedDigit()
+            }
             HStack {
-                Stepper(value: $units, in: 1...100_000, step: 10) {
-                    Text(Fmt.units(units)).monospacedDigit()
-                }
+                Spacer()
                 AsyncButton {
                     await store.act("process/force", ["assetId": asset.id, "from": source, "to": to, "units": units])
                 } label: {

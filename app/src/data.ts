@@ -15,6 +15,7 @@ import {
 import {
   ShipProfile,
   VoyageLeg,
+  baselineFuelKg,
   defaultProfile,
   expectedSavingKg,
   legBounds,
@@ -373,13 +374,18 @@ export const canSimulate = (asset: AssetView) => asset.assetType === 0 || asset.
 export async function submitNextReport(asset: AssetView, inflate: boolean): Promise<{ signature: string; text: string }> {
   const dataset = await datasetFor(asset);
   const reporter = clientFor("reporter");
-  const taken = new Set(asset.reports.map((r) => r.start));
-  const lastEnd = asset.reports.length ? Math.max(...asset.reports.map((r) => r.end)) : 0;
+  // A rejected report frees its period, so it does not count as taken.
+  const live = asset.reports.filter((r) => r.status !== ReportStatus.Rejected);
+  const taken = new Set(live.map((r) => r.start));
+  const lastEnd = live.length ? Math.max(...live.map((r) => r.end)) : 0;
+  const nowSeconds = Math.floor(Date.now() / 1000);
 
   if (asset.assetType === 0) {
     const site = dataset?.site ?? defaultSite;
     const prepared = !inflate
-      ? (dataset?.days ?? []).find((d: any) => d.meteredWh > 0 && !taken.has(dayBounds(d.day).start))
+      ? (dataset?.days ?? []).find(
+          (d: any) => d.meteredWh > 0 && !taken.has(dayBounds(d.day).start) && dayBounds(d.day).start >= lastEnd,
+        )
       : null;
     if (prepared) {
       const bounds = dayBounds(prepared.day);
@@ -396,6 +402,9 @@ export async function submitNextReport(asset: AssetView, inflate: boolean): Prom
     const today = dayOf(Math.floor(Date.now() / 1000));
     let target = lastEnd ? dayOf(lastEnd + 60) : today;
     while (taken.has(dayBounds(target).start)) target = nextDay(target);
+    if (dayBounds(target).end > nowSeconds) {
+      throw new Error("끝난 날의 실적은 모두 제출했습니다. 오늘이 지나면 다음 실적을 제출할 수 있습니다.");
+    }
     const hours = await fetchIrradiance(site, target);
     const wobble = 0.97 + ((dayBounds(target).start / 86_400) % 7) / 100;
     const factor = Number((inflate ? wobble * 1.4 : wobble).toFixed(3));
@@ -417,7 +426,7 @@ export async function submitNextReport(asset: AssetView, inflate: boolean): Prom
   if (asset.assetType === 1) {
     const profile = dataset?.profile ?? defaultProfile;
     const prepared = !inflate
-      ? (dataset?.legs ?? []).find((l: any) => !taken.has(legBounds(l.leg).start))
+      ? (dataset?.legs ?? []).find((l: any) => !taken.has(legBounds(l.leg).start) && legBounds(l.leg).start >= lastEnd)
       : null;
     if (prepared) {
       const bounds = legBounds(prepared.leg);
@@ -432,9 +441,23 @@ export async function submitNextReport(asset: AssetView, inflate: boolean): Prom
       return { signature: result.signature, text: `${prepared.leg.from} → ${prepared.leg.to} 항차 제출: 절감 ${metric(prepared.savingKg, 1)}` };
     }
     const index = asset.reports.length;
-    const departure = (lastEnd || Math.floor(Date.now() / 1000) - 10 * 86_400) + 36 * 3600;
+    // Prepared legs keep their own schedule; an inflated report takes the next one's slot.
+    const nextPrepared = (dataset?.legs ?? []).find(
+      (l: any) => !taken.has(legBounds(l.leg).start) && legBounds(l.leg).start >= lastEnd,
+    );
+    const departure = nextPrepared
+      ? legBounds(nextPrepared.leg).start
+      : (lastEnd || nowSeconds - 10 * 86_400) + 36 * 3600;
     const rate = inflate ? 0.165 : 0.07 + (index % 4) * 0.006;
-    const leg = simulateLeg(profile, index, departure, rate);
+    let leg = simulateLeg(profile, index, departure, rate);
+    if (nextPrepared) {
+      // Same voyage as the prepared leg, with an inflated saving.
+      leg = { ...nextPrepared.leg, id: `sim-${index}`, reportedFuelKg: 0 };
+      leg.reportedFuelKg = Math.round(baselineFuelKg(profile, leg) * (1 - rate));
+    }
+    if (legBounds(leg).end > nowSeconds) {
+      throw new Error("다음 항차가 아직 끝나지 않았습니다. 도착한 뒤에 실적을 제출할 수 있습니다.");
+    }
     const saving = reportedSavingKg(profile, leg);
     const body = JSON.stringify({ asset: asset.key.toBase58(), simulated: true, leg, savingKg: saving });
     const bounds = legBounds(leg);
@@ -479,6 +502,7 @@ export async function computeReference(asset: AssetView, report: ReportView): Pr
   }
   if (asset.assetType === 1) {
     const profile = dataset?.profile ?? defaultProfile;
+    // Distance and speed come from the voyage record, not from the reporter's figure.
     const prepared = (dataset?.legs ?? []).find((l: any) => legBounds(l.leg).start === report.start);
     const leg: VoyageLeg = prepared?.leg ?? simulateLeg(profile, report.index, report.start, 0);
     const reference = expectedSavingKg(profile, leg);

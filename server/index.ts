@@ -180,7 +180,7 @@ async function state(accountId: string) {
   };
 }
 
-type Result = { text: string; signature?: string };
+type Result = { text: string; signature?: string; warn?: boolean };
 
 async function assetById(id: number): Promise<AssetView> {
   const asset = (await loadAssets()).find((a) => a.id === Number(id));
@@ -262,7 +262,8 @@ const actions: Record<string, (body: any) => Promise<Result>> = {
   "process/submit": async ({ assetId, inflate }) => submitNextReport(await assetById(assetId), Boolean(inflate)),
   "process/verify": async ({ assetId, index }) => {
     const asset = await assetById(assetId);
-    return verifyReport(asset, reportOf(asset, index));
+    const result = await verifyReport(asset, reportOf(asset, index));
+    return { ...result, warn: result.text.includes("보류") };
   },
   "process/resolve": async ({ assetId, index, approve }) => {
     const asset = await assetById(assetId);
@@ -366,6 +367,7 @@ const server = http.createServer(async (req, res) => {
         const result = await action(body);
         return send(res, 200, {
           ok: true,
+          warn: result.warn ?? false,
           text: result.text,
           signature: result.signature ?? null,
           explorer: result.signature ? explorerUrl("tx", result.signature) : null,

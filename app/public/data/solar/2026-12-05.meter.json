@@ -38,43 +38,43 @@
   },
   {
    "time": "2026-12-05T08:00",
-   "meterWh": 3985
+   "meterWh": 3951
   },
   {
    "time": "2026-12-05T09:00",
-   "meterWh": 32674
+   "meterWh": 32400
   },
   {
    "time": "2026-12-05T10:00",
-   "meterWh": 66942
+   "meterWh": 66381
   },
   {
    "time": "2026-12-05T11:00",
-   "meterWh": 56980
+   "meterWh": 56503
   },
   {
    "time": "2026-12-05T12:00",
-   "meterWh": 23908
+   "meterWh": 23707
   },
   {
    "time": "2026-12-05T13:00",
-   "meterWh": 43433
+   "meterWh": 43069
   },
   {
    "time": "2026-12-05T14:00",
-   "meterWh": 20720
+   "meterWh": 20546
   },
   {
    "time": "2026-12-05T15:00",
-   "meterWh": 11157
+   "meterWh": 11063
   },
   {
    "time": "2026-12-05T16:00",
-   "meterWh": 5977
+   "meterWh": 5927
   },
   {
    "time": "2026-12-05T17:00",
-   "meterWh": 1594
+   "meterWh": 1580
   },
   {
    "time": "2026-12-05T18:00",
@@ -101,5 +101,5 @@
    "meterWh": 0
   }
  ],
- "totalWh": 267370
+ "totalWh": 265127
 }

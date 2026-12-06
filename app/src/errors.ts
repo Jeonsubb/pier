@@ -10,6 +10,8 @@ const messages: Record<string, string> = {
   SplitsMustSumToWhole: "배분 비율의 합이 100%가 아닙니다.",
   SplitAccountsMismatch: "배분 대상 계좌가 자산 정보와 다릅니다.",
   WrongReportStatus: "지금 상태에서는 할 수 없는 처리입니다.",
+  PeriodNotOver: "아직 끝나지 않은 기간은 제출할 수 없습니다.",
+  PeriodOverlaps: "이미 제출된 기간과 겹칩니다.",
   NoUnitsOutstanding: "발행된 좌수가 없습니다.",
   NothingToClaim: "받을 배당이 없습니다.",
   StringTooLong: "입력한 글자가 너무 깁니다.",

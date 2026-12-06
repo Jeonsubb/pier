@@ -191,6 +191,7 @@ pub mod pier {
         asset.splits = args.splits;
         asset.acc_per_unit = 0;
         asset.report_count = 0;
+        asset.last_period_end = 0;
         asset.total_metric_verified = 0;
         asset.total_revenue_settled = 0;
         asset.total_to_investors = 0;
@@ -576,10 +577,19 @@ pub mod pier {
     // ---------------------------------------------------------------
 
     /// The asset's data source reports one period of performance and revenue.
+    ///
+    /// A period can be reported only after it has ended, and periods must not
+    /// overlap, so the same day or voyage cannot be reported twice.
     pub fn submit_report(ctx: Context<SubmitReport>, args: SubmitReportArgs) -> Result<()> {
         require!(args.data_uri.len() <= 160, PierError::StringTooLong);
         require!(args.period_end > args.period_start, PierError::InvalidArgument);
+        let now = Clock::get()?.unix_timestamp;
+        require!(args.period_end <= now, PierError::PeriodNotOver);
         let asset = &mut ctx.accounts.asset;
+        require!(
+            args.period_start >= asset.last_period_end,
+            PierError::PeriodOverlaps
+        );
         let report = &mut ctx.accounts.report;
         report.asset = asset.key();
         report.index = asset.report_count;
@@ -594,12 +604,13 @@ pub mod pier {
         report.deviation_bps = 0;
         report.evidence_hash = [0u8; 32];
         report.evidence_uri = String::new();
-        report.submitted_at = Clock::get()?.unix_timestamp;
+        report.submitted_at = now;
         report.verified_at = 0;
         report.settled_at = 0;
         report.investor_amount = 0;
         report.bump = ctx.bumps.report;
 
+        asset.last_period_end = args.period_end;
         asset.report_count = asset
             .report_count
             .checked_add(1)
@@ -680,6 +691,12 @@ pub mod pier {
             report.status = report_status::VERIFIED;
         } else {
             report.status = report_status::REJECTED;
+            // If the rejected report is the latest one, free its period so a
+            // corrected report can be submitted for it.
+            let asset = &mut ctx.accounts.asset;
+            if asset.last_period_end == report.period_end {
+                asset.last_period_end = report.period_start;
+            }
         }
         report.evidence_hash = evidence_hash;
         report.verified_at = Clock::get()?.unix_timestamp;
@@ -1187,6 +1204,7 @@ pub struct SubmitReport<'info> {
 pub struct VerifyReport<'info> {
     pub verifier: Signer<'info>,
     #[account(
+        mut,
         seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()],
         bump = asset.bump,
         has_one = verifier @ PierError::Unauthorized
@@ -1372,6 +1390,10 @@ pub enum PierError {
     SplitAccountsMismatch,
     #[msg("Report is not in the right status for this action")]
     WrongReportStatus,
+    #[msg("The reporting period has not ended yet")]
+    PeriodNotOver,
+    #[msg("The period overlaps one that was already reported")]
+    PeriodOverlaps,
     #[msg("No units outstanding")]
     NoUnitsOutstanding,
     #[msg("Nothing to claim")]

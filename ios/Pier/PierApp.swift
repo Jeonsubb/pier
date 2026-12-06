@@ -37,7 +37,6 @@ struct RootView: View {
                 NavigationStack { MoreView() }
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
         .overlay(alignment: .top) {
             if let notice = store.notice {
                 NoticeBanner(notice: notice)
@@ -48,7 +47,7 @@ struct RootView: View {
         }
         .sensoryFeedback(trigger: store.notice?.id) { _, _ in
             guard let notice = store.notice else { return nil }
-            return notice.isError ? .error : .success
+            return notice.isError ? .error : notice.isWarning ? .warning : .success
         }
         .task {
             // Keep in step with the chain while the app is open.
@@ -95,9 +94,8 @@ struct AccountMenu: View {
                 }
             }
         } label: {
-            Label(store.state?.account.label ?? "계정", systemImage: "person.crop.circle")
-                .labelStyle(.titleAndIcon)
-                .font(.subheadline.weight(.medium))
+            Text(store.state?.account.label ?? "계정")
+                .font(.subheadline.weight(.semibold))
         }
     }
 }

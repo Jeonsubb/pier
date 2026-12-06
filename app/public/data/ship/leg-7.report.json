@@ -5,12 +5,12 @@
   "id": "leg-7",
   "from": "수에즈",
   "to": "싱가포르",
-  "departure": "2026-11-08T18:48:01.685Z",
-  "arrival": "2026-11-25T08:24:04.191Z",
+  "departure": "2026-09-25T21:28:16.887Z",
+  "arrival": "2026-10-12T23:40:42.285Z",
   "distanceNm": 5000,
-  "averageSpeedKnots": 12.58,
-  "reportedFuelKg": 477276
+  "averageSpeedKnots": 12.19,
+  "reportedFuelKg": 456548
  },
- "baselineFuelKg": 522026,
- "savingKg": 44750
+ "baselineFuelKg": 490161,
+ "savingKg": 33613
 }

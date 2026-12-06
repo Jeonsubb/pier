@@ -234,10 +234,13 @@ async function main() {
   await as("investorB").subscribe(solar.asset, 800);
   await as("investorC").subscribe(solar.asset, 50_000);
 
-  const days = daysBack(17, 1); // 17 days ending yesterday
+  // 30 finished days. The last ones are left unsubmitted, so the demo's data
+  // collector has real past days to submit instead of inventing future ones.
+  const days = daysBack(30, 1);
+  const backlog = 8;
   const random = mulberry32(20261207);
   const solarIndex: any[] = [];
-  const lastIndex = days.length - 1;
+  const firstBacklog = days.length - backlog;
   for (let i = 0; i < days.length; i++) {
     const day = days[i];
     const irradiance = await fetchIrradiance(site, day);
@@ -250,11 +253,11 @@ async function main() {
     //   await-verify:      submitted, left for the demo verifier
     //   await-report:      meter data exists, left for the demo reporter to submit
     let plan = "settled";
-    if (i === 6) plan = "inflated-resolved";
-    if (i === lastIndex - 3) plan = "inflated-open";
-    if (i === lastIndex - 2) plan = "await-settle";
-    if (i === lastIndex - 1) plan = "await-verify";
-    if (i === lastIndex) plan = "await-report";
+    if (i === 8) plan = "inflated-resolved";
+    if (i === firstBacklog - 3) plan = "inflated-open";
+    if (i === firstBacklog - 2) plan = "await-settle";
+    if (i === firstBacklog - 1) plan = "await-verify";
+    if (i >= firstBacklog) plan = "await-report";
 
     const inflate = plan === "inflated-resolved" ? 1.35 : plan === "inflated-open" ? 1.5 : 1;
     const dayFactor = (0.96 + 0.08 * random()) * inflate;
@@ -344,9 +347,11 @@ async function main() {
     ["싱가포르", "부산", 2_500],
   ];
   const legs: VoyageLeg[] = [];
-  let cursor = Date.now() - 86 * 86_400_000;
+  let cursor = 0;
   const shipRandom = mulberry32(51);
-  route.forEach(([from, to, distanceNm], i) => {
+  // One and a half round trips, so there is history and a few legs left to report.
+  const voyage = [...route, ...route.slice(0, 4)];
+  voyage.forEach(([from, to, distanceNm], i) => {
     const speed = 11.4 + 1.2 * shipRandom();
     const hours = distanceNm / speed;
     const departure = new Date(cursor);
@@ -362,11 +367,17 @@ async function main() {
       averageSpeedKnots: Number(speed.toFixed(2)),
       reportedFuelKg: 0,
     };
-    // Actual saving rate on the leg. Leg 5 claims twice the contracted saving.
-    const rate = i === 4 ? 0.165 : 0.066 + 0.03 * shipRandom();
+    // Actual saving rate on the leg. One leg claims twice the contracted saving.
+    const rate = i === 8 ? 0.165 : 0.066 + 0.03 * shipRandom();
     leg.reportedFuelKg = Math.round(baselineFuelKg(profile, leg) * (1 - rate));
     legs.push(leg);
   });
+  // Shift the whole voyage so the last leg arrived two days ago.
+  const shift = Date.now() - 2 * 86_400_000 - new Date(legs[legs.length - 1].arrival).getTime();
+  for (const leg of legs) {
+    leg.departure = new Date(new Date(leg.departure).getTime() + shift).toISOString();
+    leg.arrival = new Date(new Date(leg.arrival).getTime() + shift).toISOString();
+  }
   const shipDoc = writeJson("ship/asset.json", {
     kind: "ship-energy-saving-device",
     title: "벌크선 풍력 보조 추진 장치 개조",
@@ -411,9 +422,9 @@ async function main() {
     const expected = expectedSavingKg(profile, leg);
     const revenue = savingValue(profile, saving);
     let plan = "settled";
-    if (i === 4) plan = "inflated-open";
-    if (i === legs.length - 2) plan = "await-verify";
-    if (i === legs.length - 1) plan = "await-report";
+    if (i === 8) plan = "inflated-open";
+    if (i === legs.length - 3) plan = "await-verify";
+    if (i >= legs.length - 2) plan = "await-report";
     const dataFile = writeJson(`ship/${leg.id}.report.json`, {
       asset: ship.asset.toBase58(),
       simulated: true,

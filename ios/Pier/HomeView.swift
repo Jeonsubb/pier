@@ -18,6 +18,7 @@ struct HomeView: View {
                                         AssetCard(asset: asset, held: store.holding(asset.id)?.units ?? 0)
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilityIdentifier("asset-card-\(asset.id)")
                                 }
                             }
                         }

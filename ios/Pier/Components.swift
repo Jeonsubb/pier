@@ -195,8 +195,8 @@ struct NoticeBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(notice.isError ? Palette.warn : Palette.good)
+            Image(systemName: notice.isError ? "xmark.octagon.fill" : notice.isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(notice.isError ? Palette.bad : notice.isWarning ? Palette.warn : Palette.good)
             Text(notice.text)
                 .font(.subheadline.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
@@ -208,7 +208,10 @@ struct NoticeBanner: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .glassEffect(.regular.tint(notice.isError ? Palette.bad.opacity(0.35) : Palette.teal.opacity(0.35)), in: .capsule)
+        .glassEffect(
+            .regular.tint(notice.isError ? Palette.bad.opacity(0.35) : notice.isWarning ? Palette.warn.opacity(0.28) : Palette.teal.opacity(0.35)),
+            in: .rect(cornerRadius: 24)
+        )
         .padding(.horizontal, 16)
     }
 }

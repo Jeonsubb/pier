@@ -222,7 +222,12 @@ export function AssetScreen({ id }: { id: number }) {
                   <>
                     {" "}
                     · 기준 {metric(r.reference, asset.metricUnit)} ·{" "}
-                    <span className={r.deviationBps > asset.toleranceBps ? "over" : ""}>편차 {percentOfBps(r.deviationBps)}</span>
+                    <span className={r.deviationBps > asset.toleranceBps ? "over" : ""}>
+                      {r.deviationBps > asset.toleranceBps && r.status !== ReportStatus.Flagged && r.status !== ReportStatus.Rejected
+                        ? "정정 전 편차"
+                        : "편차"}{" "}
+                      {percentOfBps(r.deviationBps)}
+                    </span>
                   </>
                 )}
               </div>

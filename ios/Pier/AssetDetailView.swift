@@ -88,6 +88,7 @@ struct AssetDetailView: View {
         }
         .seaScreen()
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)
     }
 
     private func hero(_ asset: Asset, held: Int) -> some View {
@@ -145,7 +146,7 @@ struct AssetDetailView: View {
                             Text("보고 \(Fmt.metric(report.metric, unit: asset.metricUnit))")
                             if report.reference > 0 {
                                 Text("· 기준 \(Fmt.metric(report.reference, unit: asset.metricUnit))")
-                                Text("· 편차 \(Fmt.percent(bps: report.deviationBps))")
+                                Text("· \(deviationLabel(report, asset)) \(Fmt.percent(bps: report.deviationBps))")
                                     .foregroundStyle(report.deviationBps > asset.toleranceBps ? Palette.warn : Palette.dim)
                             }
                         }
@@ -297,6 +298,14 @@ private struct AssetInfoView: View {
             return "제출된 실적을 검증기관이 독립 자료와 대조합니다." + rule
         }
     }
+}
+
+/// A report that was over tolerance but is now verified or settled was corrected
+/// by the verifier; the recorded deviation is the one from before the correction.
+private func deviationLabel(_ report: Report, _ asset: Asset) -> String {
+    let corrected = report.deviationBps > asset.toleranceBps
+        && (report.status == ReportStatus.verified || report.status == ReportStatus.settled)
+    return corrected ? "정정 전 편차" : "편차"
 }
 
 // MARK: Sheets
@@ -457,7 +466,7 @@ private struct ReportSheet: View {
                             FactRow(label: "기준값", value: report.reference > 0 ? Fmt.metric(report.reference, unit: live.metricUnit) : "검증 전")
                             if report.reference > 0 {
                                 FactRow(
-                                    label: "편차",
+                                    label: deviationLabel(report, live),
                                     value: "\(Fmt.percent(bps: report.deviationBps)) (허용 \(Fmt.percent(bps: live.toleranceBps)))",
                                     valueColor: report.deviationBps > live.toleranceBps ? Palette.warn : .white
                                 )
