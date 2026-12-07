@@ -8,8 +8,10 @@ export PATH="$TOOLS_HOME/.local/share/solana/install/active_release/bin:$TOOLS_H
 BASE="${PORT_BASE:-38}"
 RPC_URL="http://127.0.0.1:${BASE}899"
 LEDGER="test-ledger-${BASE}"
-PROGRAM_ID="$(solana address -k target/deploy/pier-keypair.json)"
+[ -f target/deploy/pier.so ] || { echo "run 'anchor build' first" >&2; exit 1; }
+# The built IDL carries the address the program was compiled for.
 cp target/idl/pier.json sdk/pier.json
+PROGRAM_ID="$(node -p "require('./sdk/pier.json').address")"
 
 if solana -u "$RPC_URL" cluster-version >/dev/null 2>&1; then
   echo "something is already answering on ${RPC_URL}; set PORT_BASE to another value" >&2

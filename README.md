@@ -1,7 +1,91 @@
+<div align="center">
+
+<img src="docs/icon.png" width="88" alt="Pier 앱 아이콘">
+
 # Pier
 
-부산의 실물자산을 등록하고, 자격 있는 투자자에게 수익권을 발행하고, 검증된 실적만큼 수익을 나누는 서비스입니다.
-부산 블록체인 해커톤 2026, Busan RWA 트랙 출품작입니다.
+부산의 실물자산에 조각으로 투자하고,<br>
+검증을 통과한 실적만큼 배당을 받는 서비스
+
+![Solana Anchor 1.1.2](https://img.shields.io/badge/Solana-Anchor%201.1.2-9945FF?logo=solana&logoColor=white)
+![SPL Token-2022](https://img.shields.io/badge/SPL-Token--2022-0A8F84)
+![iOS 26](https://img.shields.io/badge/iOS-26-000000?logo=apple&logoColor=white)
+![SwiftUI Liquid Glass](https://img.shields.io/badge/SwiftUI-Liquid%20Glass-0A84FF?logo=swift&logoColor=white)
+
+</div>
+
+> 부산 블록체인 해커톤 2026, Busan RWA 트랙 출품작입니다.
+
+## 목차
+
+- [화면](#화면)
+- [무엇을 하나](#무엇을-하나)
+- [실적을 어떻게 믿나](#실적을-어떻게-믿나)
+- [수익권 토큰과 이전 규칙](#수익권-토큰과-이전-규칙)
+- [구성](#구성)
+- [실행](#실행)
+- [점검](#점검)
+- [데모에서 실제가 아닌 것](#데모에서-실제가-아닌-것)
+- [출처](#출처)
+
+## 화면
+
+아이폰 시뮬레이터에서 실제로 실행해 찍은 화면입니다.
+
+### 투자자
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home.jpg" width="180" alt="홈"><br><sub>홈</sub></td>
+    <td align="center"><img src="docs/screenshots/products.jpg" width="180" alt="상품 목록"><br><sub>상품 목록</sub></td>
+    <td align="center"><img src="docs/screenshots/product.jpg" width="180" alt="상품 상세"><br><sub>상품 상세</sub></td>
+    <td align="center"><img src="docs/screenshots/my.jpg" width="180" alt="내 자산"><br><sub>내 자산</sub></td>
+  </tr>
+</table>
+
+### 상품 상세
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/performance.jpg" width="180" alt="실적"><br><sub>기간별 실적과 기준값</sub></td>
+    <td align="center"><img src="docs/screenshots/payouts.jpg" width="180" alt="배당"><br><sub>배당 내역</sub></td>
+    <td align="center"><img src="docs/screenshots/verification.jpg" width="180" alt="검증"><br><sub>실적별 검증 단계</sub></td>
+    <td align="center"><img src="docs/screenshots/info.jpg" width="180" alt="정보"><br><sub>수익 배분과 발행 정보</sub></td>
+  </tr>
+</table>
+
+### 청약
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/order-quantity.jpg" width="180" alt="수량 입력"><br><sub>수량 입력</sub></td>
+    <td align="center"><img src="docs/screenshots/order-confirm.jpg" width="180" alt="주문 확인"><br><sub>주문 확인</sub></td>
+    <td align="center"><img src="docs/screenshots/order-done.jpg" width="180" alt="청약 완료"><br><sub>청약 완료</sub></td>
+    <td align="center"><img src="docs/screenshots/order-refused.jpg" width="180" alt="청약 거부"><br><sub>보유 승인이 없는 계좌는 거부</sub></td>
+  </tr>
+</table>
+
+### 검증과 정산
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/console.jpg" width="180" alt="데모 콘솔"><br><sub>데모 콘솔: 기관별 역할 실행</sub></td>
+    <td align="center"><img src="docs/screenshots/console-held.jpg" width="180" alt="정산 보류"><br><sub>부풀린 실적은 정산 보류</sub></td>
+    <td align="center"><img src="docs/screenshots/news.jpg" width="180" alt="소식"><br><sub>검증 현황과 소식</sub></td>
+    <td align="center"><img src="docs/screenshots/claimed.jpg" width="180" alt="배당 수령"><br><sub>배당 수령</sub></td>
+  </tr>
+</table>
+
+### 어두운 화면
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/dark-home.jpg" width="180" alt="홈 (어두운 화면)"><br><sub>홈</sub></td>
+    <td align="center"><img src="docs/screenshots/dark-product.jpg" width="180" alt="상품 상세 (어두운 화면)"><br><sub>상품 상세</sub></td>
+    <td align="center"><img src="docs/screenshots/dark-performance.jpg" width="180" alt="실적 (어두운 화면)"><br><sub>실적</sub></td>
+    <td align="center"><img src="docs/screenshots/dark-my.jpg" width="180" alt="내 자산 (어두운 화면)"><br><sub>내 자산</sub></td>
+  </tr>
+</table>
 
 ## 무엇을 하나
 
@@ -10,12 +94,27 @@
 3. **대조** 설비 실적이 기간마다 제출되면, 검증기관이 독립 자료로 계산한 기준값과 대조합니다. 편차가 허용 범위를 넘으면 정산이 막힙니다.
 4. **정산** 통과한 기간의 수익만 들어와 정해진 비율로 나뉘고, 투자자 몫은 보유 좌수에 비례해 쌓입니다.
 
-발행, 보유 자격, 배당 계산은 모든 자산이 같은 규칙을 씁니다. 자산 유형마다 다른 것은 실적을 무엇으로 대조하느냐뿐입니다.
+발행, 보유 자격, 배당 계산은 모든 자산이 같은 규칙을 씁니다. 자산 유형마다 다른 것은 실적을 무엇으로 대조하느냐뿐이라, 새 유형은 대조 계산(`adapters`)만 추가하면 됩니다.
 
-| 유형 | 보고값 | 기준값 |
-|---|---|---|
-| 지붕 태양광 | 계량기 발전량 | 그날 현장의 시간별 일사량으로 계산한 기대 발전량 (Open-Meteo) |
-| 선박 절감 장치 | 항차별 연료 절감량 | 항차 거리와 속력으로 다시 계산한 기준 소모량 x 계약 절감률 |
+## 실적을 어떻게 믿나
+
+설비가 보고한 값을 그대로 정산하지 않습니다. 검증기관이 설비와 무관한 자료로 기준값을 따로 계산하고, 프로그램이 두 값을 비교합니다.
+
+| 유형 | 보고값 | 기준값 | 허용 편차 |
+|---|---|---|---|
+| 지붕 태양광 | 계량기 발전량 | 그날 현장의 시간별 일사량으로 계산한 기대 발전량 (Open-Meteo) | 10% |
+| 선박 절감 장치 | 항차별 연료 절감량 | 항차 거리와 속력으로 다시 계산한 기준 소모량 x 계약 절감률 | 25% |
+
+- 편차가 허용 범위 안이면 정산할 수 있습니다. 넘으면 "확인 필요" 상태가 되고, 검증기관이 반려하거나 고친 값으로 승인하기 전에는 정산이 되지 않습니다.
+- 끝나지 않은 기간이나 이미 보고한 기간과 겹치는 기간은 프로그램이 받지 않습니다. 같은 날이나 같은 항차를 두 번 정산할 수 없습니다.
+- 실적마다 원본 자료의 해시가 함께 기록됩니다.
+
+## 수익권 토큰과 이전 규칙
+
+- 수익권은 Token-2022 토큰입니다. 계좌가 기본 동결(DefaultAccountState)이라 지갑에서 직접 보낼 수 없고, 프로그램의 `transfer_units`를 거쳐야만 움직입니다.
+- 프로그램은 받는 쪽이 보유 승인을 받았는지, 일반투자자 한도를 넘지 않는지 확인합니다. 전문투자자는 한도가 없고, 승인이 취소된 보유자는 더 옮길 수 없습니다.
+- 법원 명령이나 키 분실처럼 보유자 서명을 받을 수 없을 때에 한해 플랫폼 관리자가 옮길 수 있습니다(PermanentDelegate). 이때 사유의 해시가 함께 기록됩니다.
+- 배당은 1좌당 누적 금액으로 계산합니다. 수익권을 옮기기 전에 양쪽의 배당을 먼저 정리하므로, 옮긴 뒤에도 각자 보유한 기간만큼만 받습니다.
 
 ## 구성
 
@@ -23,26 +122,85 @@
 |---|---|
 | `programs/pier` | 솔라나 프로그램 (Anchor). 등록, 발행, 실적 제출과 검증, 정산, 배당 |
 | `sdk` | 프로그램을 부르는 TypeScript 클라이언트 |
-| `adapters` | 자산 유형별 검증 계산 |
-| `server` | 계정 서버. 아이폰 앱의 요청을 받아 투자자를 대신해 서명 |
+| `adapters` | 자산 유형별 대조 계산 (태양광, 선박) |
+| `server` | 계정 서버. 앱의 요청을 받아 투자자를 대신해 서명 |
 | `ios` | 아이폰 앱 (SwiftUI, iOS 26) |
-| `app` | 웹 화면. 투자자 앱과 진행 과정 패널 |
+| `app` | 웹 콘솔. 같은 계정 서버를 쓰는 브라우저 화면 |
 | `scripts` | 데모 데이터, 전체 흐름 점검, 실행 스크립트 |
+| `docs` | README에 쓰는 화면 캡처 |
+
+### 프로그램 명령
+
+| 명령 | 서명하는 쪽 | 하는 일 |
+|---|---|---|
+| `init_platform` | 플랫폼 관리자 | 플랫폼과 보유 승인 권한자 설정 |
+| `set_issuer` | 플랫폼 관리자 | 자산을 등록할 수 있는 발행인 승인 |
+| `set_investor` | 보유 승인 권한자 | 투자자의 보유 승인과 등급(일반, 전문) 기록 |
+| `create_asset` | 발행인 | 자산 등록, 수익권 토큰 생성 |
+| `subscribe` | 투자자 | 청약 |
+| `close_offering` | 발행인 | 모집 마감 |
+| `withdraw_raise` | 발행인 | 모집 대금 인출 |
+| `transfer_units` | 보유자 | 승인된 보유자에게 이전 |
+| `force_transfer` | 플랫폼 관리자 | 보유자 서명 없이 이전, 사유 기록 |
+| `submit_report` | 데이터 수집기 | 기간별 실적과 수익 제출 |
+| `verify_report` | 검증기관 | 기준값 제출, 편차 판정 |
+| `resolve_report` | 검증기관 | 보류된 실적을 반려하거나 고쳐 승인 |
+| `settle_report` | 발행인 | 통과한 기간의 수익 정산 |
+| `claim` | 보유자 | 쌓인 배당 수령 |
 
 ## 실행
 
+Solana CLI, Anchor CLI, Node.js, Xcode가 필요합니다. Solana CLI 3.1.10, Anchor CLI 1.1.2, Node 26, Xcode 26.6에서 확인했습니다.
+
 ```bash
 npm install
-./scripts/demo.sh        # 로컬 노드, 데모 데이터, 계정 서버를 켭니다
+anchor build                 # 프로그램 빌드
+./scripts/demo.sh --reset    # 로컬 노드, 데모 데이터, 계정 서버를 켭니다
 ```
 
-그다음 Xcode에서 `ios/Pier.xcodeproj`를 열고 시뮬레이터로 실행합니다. 웹 화면은 http://127.0.0.1:8787 입니다.
+스크립트를 켜 둔 채로 Xcode에서 `ios/Pier.xcodeproj`를 열고 시뮬레이터로 실행합니다. 웹 콘솔은 http://127.0.0.1:8787 입니다.
 
-전체 흐름 점검은 `npm run test:local`로 돌립니다. 깨끗한 로컬 노드에서 31개 항목을 확인합니다.
+- 다음부터는 `./scripts/demo.sh`만 실행하면 이전 데이터로 이어서 켜집니다.
+- 실제 아이폰에서 볼 때는 앱의 전체 탭 > 연결 설정에서 계정 서버 주소를 맥의 IP로 바꿉니다.
+- 앱의 전체 탭 > 데모 콘솔에서 데이터 수집기, 검증기관, 발행인, 플랫폼 운영자 역할을 직접 실행해 볼 수 있습니다.
+
+## 점검
+
+```bash
+npm run test:local
+```
+
+깨끗한 로컬 노드를 띄워 전체 흐름 34개 항목을 확인합니다. 정상 흐름과 함께, 막혀야 하는 경우가 실제로 막히는지 봅니다.
+
+- 승인받지 않은 발행인의 등록, 승인받지 않은 지갑의 청약과 이전
+- 일반투자자 한도 초과, 프로그램을 거치지 않은 직접 전송
+- 끝나지 않은 기간과 겹치는 기간의 실적 제출
+- 검증 전 정산, 같은 실적의 이중 정산, 보류되거나 반려된 실적의 정산
+- 권한 없는 강제 이전, 모집 금액을 넘는 인출
+- 쌓인 배당과 수령한 배당의 합계 일치
+
+아이폰 앱은 화면 테스트 3개로 확인합니다. `./scripts/demo.sh`가 켜져 있어야 하고, 실제로 청약과 정산 거래를 보냅니다.
+
+```bash
+xcodebuild test -project ios/Pier.xcodeproj -scheme Pier \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+```
 
 ## 데모에서 실제가 아닌 것
 
 - 설비와 선박은 가상입니다. 계량값과 항차 기록은 모의 자료이고, 설비 용량과 단가는 가정값입니다.
 - 태양광 검증에 쓰는 일사량은 실제 관측·예보 자료입니다.
+- 화면의 배당수익률은 모의 실적을 1년으로 환산한 값이며 수익을 보장하지 않습니다.
 - 돈은 테스트 원화 토큰입니다.
-- 투자자, 발행인, 검증기관 계정은 데모용 키를 씁니다. 실제 운영에서는 각 기관이 자기 키를 갖습니다.
+- 지금은 로컬 테스트 노드에서 동작합니다.
+- 앱은 키를 갖지 않고, 계정 서버가 투자자를 대신해 서명합니다. 투자자, 발행인, 검증기관 계정은 저장소에 든 데모용 키(`app/src/demo/keys.json`)를 씁니다. 실제 운영에서는 각 기관이 자기 키를 갖습니다.
+- 상품 사진은 같은 종류 설비의 참고 사진이며 실제 현장이 아닙니다.
+- 이 저장소의 수익권 토큰은 법적 권리 장부를 대신하지 않습니다. 실제 발행에서는 제도가 정한 장부가 따로 있고, 체인은 실적 검증과 정산 기록을 맡는 구조를 전제로 했습니다.
+
+## 출처
+
+- 일사량: [Open-Meteo](https://open-meteo.com)
+- 상품 사진: 위키미디어 공용에 공개된 사진을 크기만 줄여 사용했습니다. 모두 CC BY-SA 4.0입니다.
+  - [지붕 태양광](https://commons.wikimedia.org/wiki/File:Messukeskuksen_aurinkopaneelit_.jpg), Messut1
+  - [지붕 태양광](https://commons.wikimedia.org/wiki/File:Dornbirn-Rhombergs_Fabrik-photovoltaic_systems-01ASD.jpg), Asurnipal
+  - [로터 세일을 단 선박](https://commons.wikimedia.org/wiki/File:Norsepower_rotor_sails_modern_version_of_flettner_rotor.jpg), Wilsca

@@ -8,15 +8,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# The Solana tools were installed two levels above the project.
+# Where the Solana tools live if they are not already on PATH.
 TOOLS_HOME="${PIER_TOOLS_HOME:-$(cd "$ROOT/../.." && pwd)}"
 export PATH="$TOOLS_HOME/.local/share/solana/install/active_release/bin:$TOOLS_HOME/.cargo/bin:$PATH"
-command -v solana-test-validator >/dev/null || { echo "solana-test-validator를 찾지 못했습니다. PIER_TOOLS_HOME을 지정해 주세요."; exit 1; }
+command -v solana-test-validator >/dev/null || { echo "solana-test-validator를 찾지 못했습니다. Solana CLI를 설치해 주세요."; exit 1; }
 
 RPC_URL="http://127.0.0.1:28899"
 # Relative on purpose: the node stores this path inside its snapshots.
 LEDGER="test-ledger-28"
-PROGRAM_ID="$(solana address -k target/deploy/pier-keypair.json)"
+[ -f target/deploy/pier.so ] || { echo "프로그램이 아직 빌드되지 않았습니다. 먼저 anchor build 를 실행해 주세요."; exit 1; }
+# The built IDL carries the address the program was compiled for.
+cp target/idl/pier.json sdk/pier.json
+PROGRAM_ID="$(node -p "require('./sdk/pier.json').address")"
 RESET=""
 if [ "${1:-}" = "--reset" ] || [ ! -d "$LEDGER" ]; then RESET="--reset"; fi
 
