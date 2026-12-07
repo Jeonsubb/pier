@@ -59,3 +59,71 @@ export const reportStatusName = (status: number) =>
   ["검증 대기", "검증 완료", "확인 필요", "반려", "정산 완료"][status] ?? "알 수 없음";
 
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
+
+// ----- helpers for the investor app (same wording as the iPhone app) -----
+
+export const units = (value: any): string => `${count(value)}좌`;
+
+/** Large amounts the way they are spoken: 6억 원, 5.2억 원, 1,234만 원. */
+export function compactWon(value: number): string {
+  if (value >= 100_000_000) {
+    const eok = value / 100_000_000;
+    return Number.isInteger(eok) ? `${eok}억 원` : `${eok.toFixed(1)}억 원`;
+  }
+  if (value >= 10_000_000) return `${Math.floor(value / 10_000).toLocaleString("ko-KR")}만 원`;
+  return won(value);
+}
+
+/** 0.099 becomes "9.9%". */
+export const pct = (ratio: number, digits = 1): string => `${(ratio * 100).toFixed(digits)}%`;
+
+/** Basis points as a percentage without a trailing ".0": 1000 is "10%", 3950 is "39.5%". */
+export function bps(value: number): string {
+  const v = value / 100;
+  return Number.isInteger(v) ? `${v}%` : `${v.toFixed(1)}%`;
+}
+
+export const cycle = (assetType: number): string =>
+  assetType === 0 ? "매일 정산" : assetType === 1 ? "항차마다 정산" : "기간마다 정산";
+
+export const yieldText = (annualYield: number | null | undefined): string =>
+  annualYield == null ? "집계 중" : `연 ${(annualYield * 100).toFixed(1)}%`;
+
+export const statusLabel = (status: number): string =>
+  ["검증 대기", "정산 대기", "확인 필요", "반려", "정산 완료"][status] ?? "";
+
+const seoulDay = (unix: number) =>
+  new Date(unix * 1000).toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
+
+/** "HH:mm" for today, "M. d. HH:mm" otherwise. */
+export function clock(unixSeconds: number): string {
+  if (!unixSeconds) return "";
+  const date = new Date(unixSeconds * 1000);
+  const time = date.toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false });
+  if (seoulDay(unixSeconds) === seoulDay(Date.now() / 1000)) return time;
+  return `${day(unixSeconds)} ${time}`;
+}
+
+/** Day heading for a feed: 오늘, 어제, or the date. */
+export function dayHeading(unixSeconds: number): string {
+  const today = seoulDay(Date.now() / 1000);
+  const yesterday = seoulDay(Date.now() / 1000 - 86_400);
+  const d = seoulDay(unixSeconds);
+  if (d === today) return "오늘";
+  if (d === yesterday) return "어제";
+  const [, m, dd] = d.split("-");
+  return `${Number(m)}월 ${Number(dd)}일`;
+}
+
+/** Axis label for a metric value. */
+export function metricAxis(value: number, unit: number): string {
+  if (unit === 0) return `${Math.round(value / 1000).toLocaleString("ko-KR")} kWh`;
+  if (unit === 1) return `${Math.round(value / 1000).toLocaleString("ko-KR")} t`;
+  return Math.round(value).toLocaleString("ko-KR");
+}
+
+/** Wall-clock time of a JS timestamp, "HH:MM:SS". */
+export function timeOfDay(ms: number): string {
+  const d = new Date(ms);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
+}

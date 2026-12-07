@@ -146,12 +146,17 @@ async function main() {
 
   console.log("funding demo wallets");
   if (IS_LOCAL) await fundSol(funder, keys.admin.publicKey, 50);
-  const solPerRole: Partial<Record<Role, number>> = { admin: 0.3, issuer: 0.3, reporter: 0.15, verifier: 0.1 };
-  for (const role of ROLES) await fundSol(funder, keys[role].publicKey, solPerRole[role] ?? 0.08);
+  // On a public network SOL is scarce: the platform key gets enough to top up the
+  // others while people use the web demo, and the funder keeps room for an upgrade.
+  const solPerRole: Partial<Record<Role, number>> = IS_LOCAL
+    ? { admin: 0.3, issuer: 0.3, reporter: 0.15, verifier: 0.1 }
+    : { admin: 0.6, issuer: 0.4, reporter: 0.3, verifier: 0.15 };
+  const otherSol = IS_LOCAL ? 0.08 : 0.06;
+  for (const role of ROLES) await fundSol(funder, keys[role].publicKey, solPerRole[role] ?? otherSol);
 
   // ----- test won token -----
   let deployment: any = {};
-  const deploymentFile = path.join(DEMO_DIR, "deployment.json");
+  const deploymentFile = path.join(DEMO_DIR, `deployment.${CLUSTER}.json`);
   if (fs.existsSync(deploymentFile)) deployment = JSON.parse(fs.readFileSync(deploymentFile, "utf8"));
   const sameCluster = deployment.rpcUrl === RPC_URL && deployment.programId === PROGRAM_ID.toBase58();
 

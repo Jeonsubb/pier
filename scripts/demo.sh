@@ -53,10 +53,10 @@ if [ -n "$RESET" ]; then
   echo "데모 데이터를 넣습니다 (1~2분)"
   RPC_URL="$RPC_URL" node --import tsx scripts/seed.ts
   # The web console bundles the addresses of this deployment, so rebuild it.
-  npx vite build >/dev/null
+  VITE_CLUSTER=localnet npx vite build >/dev/null
 fi
 
-[ -d dist ] || npx vite build >/dev/null
+[ -d dist ] || VITE_CLUSTER=localnet npx vite build >/dev/null
 
 if curl -s -m 2 http://127.0.0.1:8787/api/health >/dev/null 2>&1; then
   echo "계정 서버가 이미 켜져 있습니다 (PID $(lsof -nP -iTCP:8787 -sTCP:LISTEN -t 2>/dev/null | head -1)). 코드를 바꿨다면 그 프로세스를 끄고 다시 실행해 주세요."

@@ -3,13 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F2F4F6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0E1013" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Pier" />
+    <meta name="description" content="부산의 실물자산에 조각으로 투자하고, 검증을 통과한 실적만큼 배당을 받는 서비스. 솔라나 위에서 동작하는 데모입니다." />
+    <meta property="og:title" content="Pier · 부산 실물자산 수익권" />
+    <meta property="og:description" content="검증을 통과한 실적만큼 배당을 받는 부산 실물자산 수익권 데모" />
+    <meta property="og:image" content="icon.png" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="icon.svg" />
+    <link rel="icon" href="icon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="icon.png" />
     <title>Pier · 부산 실물자산 수익권</title>
+    <style>
+      html, body { margin: 0; background: #f2f4f6; }
+      @media (prefers-color-scheme: dark) { html, body { background: #0e1013; } }
+    </style>
   </head>
   <body>
     <div id="root"></div>

@@ -231,14 +231,14 @@ private struct ConnectionView: View {
 
 private struct CreditsView: View {
     private let credits: [(String, String, String, String)] = [
-        ("photo-solar", "지붕 태양광", "Messut1, CC BY-SA 4.0", "https://commons.wikimedia.org/wiki/File:Messukeskuksen_aurinkopaneelit_.jpg"),
+        ("photo-solar", "부산신항 물류창고", "Romlogistics, CC BY-SA 3.0", "https://commons.wikimedia.org/wiki/File:Pantos_Logistics_-_Busan_New_Port_Warehouse.jpg"),
         ("photo-solar-2", "지붕 태양광", "Asurnipal, CC BY-SA 4.0", "https://commons.wikimedia.org/wiki/File:Dornbirn-Rhombergs_Fabrik-photovoltaic_systems-01ASD.jpg"),
         ("photo-ship", "로터 세일을 단 선박", "Wilsca, CC BY-SA 4.0", "https://commons.wikimedia.org/wiki/File:Norsepower_rotor_sails_modern_version_of_flettner_rotor.jpg"),
     ]
 
     var body: some View {
         Screen {
-            Text("상품 사진은 같은 종류 설비의 참고 사진이며, 위키미디어 공용에 공개된 사진을 크기만 줄여 사용했습니다. 사진 속 건물과 선박은 이 서비스의 상품과 관계가 없습니다.")
+            Text("상품 사진은 참고 사진이며, 위키미디어 공용에 공개된 사진을 크기만 줄여 사용했습니다. 사진 속 건물과 선박은 이 서비스의 상품과 관계가 없습니다.")
                 .font(.system(size: 13))
                 .foregroundStyle(Palette.dim)
                 .lineSpacing(2)

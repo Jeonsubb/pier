@@ -1,11 +1,19 @@
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { getOrCreateAssociatedTokenAccount, mintTo } from "@solana/spl-token";
 import { PierClient, PROGRAM_ID } from "../../sdk";
-import deployment from "./demo/deployment.json";
+import localDeployment from "./demo/deployment.localnet.json";
+import devnetDeployment from "./demo/deployment.devnet.json";
 import storedKeys from "./demo/keys.json";
 
 export { PROGRAM_ID };
-export const config = deployment as {
+// Which deployment to use: PIER_CLUSTER for the server, VITE_CLUSTER for a web
+// build. Without either, the dev server uses the local node and a production
+// web build uses devnet.
+const nodeEnv = (globalThis as any).process?.env ?? {};
+const viteEnv = (import.meta as any).env ?? {};
+const cluster: string = nodeEnv.PIER_CLUSTER || viteEnv.VITE_CLUSTER || (viteEnv.PROD ? "devnet" : "localnet");
+
+export const config = (cluster === "devnet" ? devnetDeployment : localDeployment) as {
   cluster: string;
   rpcUrl: string;
   programId: string;
@@ -24,6 +32,8 @@ const keypairs: Record<string, Keypair> = Object.fromEntries(
   ]),
 );
 export const walletOf = (name: string): PublicKey => keypairs[name].publicKey;
+/** Demo key by role name. Only for demo funding; real roles hold their own keys. */
+export const keypairOf = (name: string): Keypair => keypairs[name];
 
 const clients = new Map<string, PierClient>();
 /** Client that signs with one of the bundled demo keys. */
