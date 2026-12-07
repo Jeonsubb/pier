@@ -3,7 +3,7 @@
 // calls it directly in the browser. Both get the same JSON.
 import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, createTransferCheckedInstruction } from "@solana/spl-token";
-import { InvestorClass, InvestorStatus, ReportStatus, unitAccount } from "../../sdk";
+import { AssetStatus, InvestorClass, InvestorStatus, ReportStatus, unitAccount } from "../../sdk";
 import {
   accounts,
   bytesOfHex,
@@ -72,12 +72,17 @@ export function signersOf(name: string, body: any): string[] {
   if (name === "process/verify" || name === "process/resolve") return ["verifier"];
   if (name === "process/settle") return ["issuer", "admin"];
   if (name === "process/investor") return ["kyc"];
-  if (name === "process/force") return ["admin"];
+  if (name === "process/force" || name === "process/restrict" || name === "process/finalize") return ["admin"];
+  if (name === "process/approve" || name === "process/attest") return ["registrar"];
   if (name === "process/new-asset") return ["issuer"];
   return accounts.some((a) => a.id === body?.account) ? [body.account] : [];
 }
 
 export const templateList = templates.map((t, i) => ({ id: i, label: t.label, name: t.name, totalUnits: t.totalUnits }));
+
+/** Names of the filed document kinds, by code. */
+export const docKindNames = ["증권신고서", "투자설명서", "기초자산 실사·감정 보고서", "신탁계약서", "운영·절감 계약서"];
+export const assetStatusNames = ["심사 대기", "청약", "운용 중", "발행 취소"];
 
 export type ActionResponse =
   | { ok: true; warn: boolean; text: string; signature: string | null; explorer: string | null }
@@ -103,7 +108,7 @@ export async function perform(name: string, body: any): Promise<ActionResponse> 
   }
 }
 
-function assetJson(a: AssetView) {
+function assetJson(a: AssetView, supply: number | null) {
   const raw = a.raw;
   return {
     id: a.id,
@@ -118,6 +123,31 @@ function assetJson(a: AssetView) {
     retailCapUnits: num(raw.retailCapUnits),
     toleranceBps: a.toleranceBps,
     open: a.open,
+    status: a.status,
+    statusName: assetStatusNames[a.status] ?? "",
+    offeringStart: a.offeringStart,
+    offeringEnd: a.offeringEnd,
+    minUnits: a.minUnits,
+    approvedAt: a.approvedAt,
+    issuedAt: a.issuedAt,
+    unitsRequested: a.unitsRequested,
+    subscriberCount: a.subscriberCount,
+    allocNum: a.allocNum,
+    allocDen: a.allocDen,
+    escrow: a.escrow,
+    raised: a.raised,
+    supplyCheckedAt: a.supplyCheckedAt,
+    supplyChecks: a.supplyChecks,
+    /** Unit tokens in existence, read from the mint, for the supply check. */
+    mintSupply: supply,
+    docs: a.docs.map((d) => ({
+      kind: d.kind,
+      name: docKindNames[d.kind] ?? "서류",
+      hash: d.hash,
+      uri: a.docUri ? `${a.docUri}${d.kind}.json` : null,
+    })),
+    co2Factor: a.co2Factor,
+    totalCo2Kg: Math.round(a.totalCo2G / 1000),
     annualYield: a.annualYield,
     yieldDays: a.yieldDays,
     waiting: a.waiting,
@@ -180,6 +210,15 @@ export async function getState(accountId: string) {
       }),
     ),
   ]);
+  const supplies = await Promise.all(
+    assets.map(async (asset) => {
+      try {
+        return Number((await connection.getTokenSupply(asset.raw.unitMint)).value.amount);
+      } catch {
+        return null;
+      }
+    }),
+  );
   const holders = await Promise.all(
     assets.map(async (asset) => ({
       assetId: asset.id,
@@ -212,14 +251,25 @@ export async function getState(accountId: string) {
       balance: portfolio.balance,
       approved: portfolio.record?.status === InvestorStatus.Approved,
       professional: portfolio.record?.class === InvestorClass.Professional,
+      pendingSubscriptions: portfolio.pendingSubscriptions,
+      subscriptions: portfolio.subscriptions.map((s) => ({
+        assetId: s.asset.id,
+        requested: s.requested,
+        paid: s.paid,
+        allocated: s.allocated,
+        refunded: s.refunded,
+        settled: s.settled,
+      })),
       holdings: portfolio.holdings.map((h) => ({
         assetId: h.asset.id,
         units: h.units,
+        locked: h.locked,
         claimable: h.claimable,
         claimed: h.claimed,
       })),
     },
-    assets: assets.map(assetJson),
+    assets: assets.map((a, i) => assetJson(a, supplies[i])),
+    now: Math.floor(Date.now() / 1000),
     holders,
     activity: activity.map((a) => ({
       signature: a.signature,
@@ -259,7 +309,7 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
   subscribe: async ({ account, assetId, units: n }) => {
     const asset = await assetById(assetId);
     const signature = await clientFor(known(account)).subscribe(asset.key, Number(n));
-    return { text: `${units(n)}를 청약했습니다`, signature };
+    return { text: `${units(n)} 청약을 접수했습니다. 청약금은 마감 때까지 보관됩니다`, signature };
   },
   claim: async ({ account, assetId }) => {
     const asset = await assetById(assetId);
@@ -341,6 +391,46 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
     const label = accounts.find((a) => a.id === account)!.label;
     return { text: `${label}: ${approved ? (professional ? "전문투자자 승인" : "일반투자자 승인") : "자격 해제"}`, signature };
   },
+  "process/approve": async ({ assetId }) => {
+    const asset = await assetById(assetId);
+    const signature = await clientFor("registrar").approveIssuance(asset.key);
+    return { text: "발행 심사를 승인했습니다. 청약 기간이 열렸습니다", signature };
+  },
+  "process/finalize": async ({ assetId }) => {
+    // Close the offering, then settle every subscription: allocate and issue, refund the rest.
+    let asset = await assetById(assetId);
+    let signature: string | undefined;
+    if (asset.status === AssetStatus.Offering) signature = await clientFor("admin").finalizeOffering(asset.key);
+    asset = await assetById(assetId);
+    const pending = (await reader.fetchSubscriptions(asset.key)).filter((s) => !s.account.settled);
+    let issued = 0;
+    let refunded = 0;
+    for (const s of pending) {
+      signature = await clientFor("admin").settleSubscription(asset.key, s.account.investor);
+      const after = await reader.fetchSubscription(asset.key, s.account.investor);
+      issued += num(after?.allocated);
+      refunded += num(after?.refunded);
+    }
+    if (!signature) throw new Error("WrongAssetStatus");
+    if (asset.status === AssetStatus.Cancelled) {
+      return { text: `최소 모집에 못 미쳐 발행을 취소했습니다. 청약금 ${won(refunded)}을 모두 돌려줬습니다`, signature, warn: true };
+    }
+    return {
+      text: `청약을 마감하고 ${units(issued)}를 발행했습니다${refunded > 0 ? `. 초과 청약금 ${won(refunded)}은 환불했습니다` : ""}`,
+      signature,
+    };
+  },
+  "process/attest": async ({ assetId }) => {
+    const asset = await assetById(assetId);
+    const signature = await clientFor("registrar").attestSupply(asset.key);
+    return { text: "토큰 총량과 장부 발행 수량이 일치함을 기록했습니다", signature };
+  },
+  "process/restrict": async ({ assetId, account, units: n }) => {
+    const asset = await assetById(assetId);
+    const hash = await sha256Hex(`restriction ${account} ${n}`);
+    const signature = await clientFor("admin").setRestriction(asset.key, walletOf(known(account)), Number(n), bytesOfHex(hash));
+    return { text: Number(n) > 0 ? `${units(n)}에 처분제한을 등록했습니다` : "처분제한을 해제했습니다", signature };
+  },
   "process/force": async ({ assetId, from, to, units: n }) => {
     const asset = await assetById(assetId);
     const hash = await sha256Hex(`forced transfer ${from} ${to} ${n}`);
@@ -353,10 +443,17 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
     );
     return { text: `${units(n)}를 강제 이전했습니다`, signature };
   },
-  "process/new-asset": async ({ template, name, totalUnits }) => {
+  "process/new-asset": async ({ template, name, totalUnits, minutes }) => {
     const t = templates[Number(template)] ?? templates[0];
     const title = String(name || t.name).slice(0, 30);
     const hash = await sha256Hex(JSON.stringify({ title, location: t.location }));
+    const total = Math.max(1, Number(totalUnits || t.totalUnits));
+    const docs = await Promise.all(
+      t.docs.map(async (kind) => ({ kind, hash: bytesOfHex(await sha256Hex(`${title} ${docKindNames[kind]}`)) })),
+    );
+    const now = Math.floor(Date.now() / 1000);
+    // A short period lets one person watch the whole issuance; otherwise a week.
+    const length = Math.max(1, Number(minutes || 3)) * 60;
     const result = await clientFor("issuer").createAsset(
       {
         assetType: t.assetType,
@@ -364,8 +461,13 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
         location: t.location,
         docHash: bytesOfHex(hash),
         docUri: "",
+        docs,
+        offeringStart: now - 30,
+        offeringEnd: now + length,
+        minUnits: Math.max(1, Math.floor(total * 0.6)),
+        co2Factor: t.co2Factor,
         unitPrice: 10_000,
-        totalUnits: Math.max(1, Number(totalUnits || t.totalUnits)),
+        totalUnits: total,
         retailCapUnits: 2_000,
         verifier: walletOf("verifier"),
         reporter: walletOf("reporter"),
@@ -376,6 +478,6 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
       },
       payoutMint,
     );
-    return { text: "자산을 등록했습니다. 바로 청약할 수 있습니다", signature: result.signature };
+    return { text: "서류를 등록했습니다. 전자등록기관의 발행 심사를 기다립니다", signature: result.signature };
   },
 };

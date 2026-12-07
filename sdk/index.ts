@@ -27,12 +27,24 @@ export const ReportStatus = {
   Settled: 4,
 } as const;
 
+/** Issuance stage of an asset. */
+export const AssetStatus = { Draft: 0, Offering: 1, Issued: 2, Cancelled: 3 } as const;
+/** Kinds of filed documents (only hashes go on chain). */
+export const DocKind = {
+  RegistrationStatement: 0,
+  Prospectus: 1,
+  DueDiligence: 2,
+  TrustAgreement: 3,
+  OperatingAgreement: 4,
+} as const;
+
 /** Asset type codes. On-chain rules are shared; the code picks the off-chain verification adapter. */
 export const AssetType = { RooftopSolar: 0, ShipEnergySaving: 1, WarehouseStock: 2 } as const;
 /** Unit of the reported metric. */
 export const MetricUnit = { WattHour: 0, FuelKilogram: 1, Count: 2 } as const;
 
 export type SplitInput = { recipient: PublicKey; bps: number; role: number };
+export type DocumentInput = { kind: number; hash: number[] };
 
 export type CreateAssetInput = {
   assetType: number;
@@ -40,6 +52,11 @@ export type CreateAssetInput = {
   location: string;
   docHash: number[];
   docUri: string;
+  docs: DocumentInput[];
+  /** Unix seconds. */
+  offeringStart: number;
+  offeringEnd: number;
+  minUnits: bigint | number;
   unitPrice: bigint | number;
   totalUnits: bigint | number;
   retailCapUnits: bigint | number;
@@ -49,6 +66,8 @@ export type CreateAssetInput = {
   toleranceBps: number;
   investorShareBps: number;
   splits: SplitInput[];
+  /** Grams of CO2 avoided per 1,000 metric units. */
+  co2Factor: bigint | number;
 };
 
 export type SubmitReportInput = {
@@ -87,6 +106,11 @@ export const pda = {
   position: (asset: PublicKey, wallet: PublicKey) =>
     PublicKey.findProgramAddressSync(
       [text("position"), asset.toBuffer(), wallet.toBuffer()],
+      PROGRAM_ID,
+    )[0],
+  subscription: (asset: PublicKey, wallet: PublicKey) =>
+    PublicKey.findProgramAddressSync(
+      [text("subscription"), asset.toBuffer(), wallet.toBuffer()],
       PROGRAM_ID,
     )[0],
   report: (asset: PublicKey, index: bigint | number) =>
@@ -164,9 +188,9 @@ export class PierClient {
 
   // ----- platform, issuers, investors -----
 
-  initPlatform(kycAuthority: PublicKey): Promise<string> {
+  initPlatform(kycAuthority: PublicKey, registrar: PublicKey): Promise<string> {
     return this.program.methods
-      .initPlatform(kycAuthority)
+      .initPlatform(kycAuthority, registrar)
       .accountsPartial({
         admin: this.wallet,
         platform: pda.platform(),
@@ -215,6 +239,10 @@ export class PierClient {
         location: input.location,
         docHash: input.docHash,
         docUri: input.docUri,
+        docs: input.docs,
+        offeringStart: new BN(input.offeringStart),
+        offeringEnd: new BN(input.offeringEnd),
+        minUnits: u64(input.minUnits),
         unitPrice: u64(input.unitPrice),
         totalUnits: u64(input.totalUnits),
         retailCapUnits: u64(input.retailCapUnits),
@@ -224,6 +252,7 @@ export class PierClient {
         toleranceBps: input.toleranceBps,
         investorShareBps: input.investorShareBps,
         splits: input.splits,
+        co2Factor: u64(input.co2Factor),
       })
       .accountsPartial({
         issuer: this.wallet,
@@ -243,6 +272,15 @@ export class PierClient {
     return { signature, asset, id };
   }
 
+  /** Registrar: approves the filing and opens the offering period. */
+  approveIssuance(asset: PublicKey): Promise<string> {
+    return this.program.methods
+      .approveIssuance()
+      .accountsPartial({ registrar: this.wallet, platform: pda.platform(), asset })
+      .rpc();
+  }
+
+  /** Investor: subscribes during the offering period. Money waits in escrow until the close. */
   async subscribe(asset: PublicKey, units: bigint | number): Promise<string> {
     const a = await this.accounts.asset.fetch(asset);
     return this.program.methods
@@ -251,11 +289,40 @@ export class PierClient {
         investor: this.wallet,
         investorRecord: pda.investor(this.wallet),
         asset,
-        unitMint: a.unitMint,
-        investorUnits: unitAccount(asset, this.wallet),
-        position: pda.position(asset, this.wallet),
+        subscription: pda.subscription(asset, this.wallet),
         payoutMint: a.payoutMint,
         investorPayout: await this.payoutAccount(a.payoutMint, this.wallet),
+        raiseVault: a.raiseVault,
+        payoutTokenProgram: await this.tokenProgramOf(a.payoutMint),
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+  }
+
+  /** Anyone: closes an offering whose period has ended (issue or cancel). */
+  finalizeOffering(asset: PublicKey): Promise<string> {
+    return this.program.methods
+      .finalizeOffering()
+      .accountsPartial({ caller: this.wallet, asset })
+      .rpc();
+  }
+
+  /** Anyone: issues one subscriber's allocated units and refunds the rest. */
+  async settleSubscription(asset: PublicKey, investor: PublicKey): Promise<string> {
+    const a = await this.accounts.asset.fetch(asset);
+    return this.program.methods
+      .settleSubscription()
+      .accountsPartial({
+        caller: this.wallet,
+        investor,
+        investorRecord: pda.investor(investor),
+        asset,
+        subscription: pda.subscription(asset, investor),
+        unitMint: a.unitMint,
+        investorUnits: unitAccount(asset, investor),
+        position: pda.position(asset, investor),
+        payoutMint: a.payoutMint,
+        investorPayout: await this.payoutAccount(a.payoutMint, investor),
         raiseVault: a.raiseVault,
         token2022Program: TOKEN_2022_PROGRAM_ID,
         payoutTokenProgram: await this.tokenProgramOf(a.payoutMint),
@@ -266,10 +333,25 @@ export class PierClient {
       .rpc();
   }
 
-  closeOffering(asset: PublicKey): Promise<string> {
+  /** Registrar: checks token supply against the register and records the check. */
+  async attestSupply(asset: PublicKey): Promise<string> {
+    const a = await this.accounts.asset.fetch(asset);
     return this.program.methods
-      .closeOffering()
-      .accountsPartial({ issuer: this.wallet, asset })
+      .attestSupply()
+      .accountsPartial({ registrar: this.wallet, platform: pda.platform(), asset, unitMint: a.unitMint })
+      .rpc();
+  }
+
+  /** Platform admin: records a disposal restriction (pledge, attachment) on a holding. */
+  setRestriction(asset: PublicKey, investor: PublicKey, lockedUnits: bigint | number, reasonHash: number[]): Promise<string> {
+    return this.program.methods
+      .setRestriction(u64(lockedUnits), reasonHash)
+      .accountsPartial({
+        admin: this.wallet,
+        platform: pda.platform(),
+        asset,
+        position: pda.position(asset, investor),
+      })
       .rpc();
   }
 
@@ -464,6 +546,14 @@ export class PierClient {
 
   fetchPosition(asset: PublicKey, wallet: PublicKey) {
     return this.accounts.position.fetchNullable(pda.position(asset, wallet));
+  }
+
+  fetchSubscription(asset: PublicKey, wallet: PublicKey) {
+    return this.accounts.subscription.fetchNullable(pda.subscription(asset, wallet));
+  }
+
+  async fetchSubscriptions(asset: PublicKey): Promise<{ publicKey: PublicKey; account: any }[]> {
+    return this.accounts.subscription.all([{ memcmp: { offset: 8, bytes: asset.toBase58() } }]);
   }
 
   fetchInvestor(wallet: PublicKey) {

@@ -1,5 +1,7 @@
 // End-to-end check against a local validator.
-// Covers: registry, issuance, holder restrictions, report verification, settlement, payout.
+// Covers: registry, filing and review, subscription period with escrow, allocation and
+// refunds, cancellation, supply attestation, holder restrictions, report verification,
+// settlement, payout and CO2 accounting.
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -9,12 +11,16 @@ import {
   createMint,
   createTransferCheckedInstruction,
   getAccount,
+  getMint,
   getOrCreateAssociatedTokenAccount,
   mintTo,
 } from "@solana/spl-token";
 import { Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import {
+  AssetStatus,
   AssetType,
+  CreateAssetInput,
+  DocKind,
   InvestorClass,
   InvestorStatus,
   MetricUnit,
@@ -54,6 +60,7 @@ async function expectFailure(label: string, run: () => Promise<unknown>, contain
 async function main() {
   const admin = Keypair.generate();
   const kyc = Keypair.generate();
+  const registrar = Keypair.generate();
   const issuer = Keypair.generate();
   const operator = Keypair.generate();
   const verifier = Keypair.generate();
@@ -61,11 +68,12 @@ async function main() {
   const alice = Keypair.generate(); // retail
   const bob = Keypair.generate(); // retail
   const carol = Keypair.generate(); // professional
+  const dave = Keypair.generate(); // retail, revoked before the close
   const mallory = Keypair.generate(); // never approved
 
   console.log("funding wallets");
   await Promise.all(
-    [admin, kyc, issuer, operator, verifier, reporter, alice, bob, carol, mallory].map((k) => fund(k)),
+    [admin, kyc, registrar, issuer, operator, verifier, reporter, alice, bob, carol, dave, mallory].map((k) => fund(k)),
   );
 
   const as = (k: Keypair) => PierClient.fromKeypair(connection, k);
@@ -73,38 +81,53 @@ async function main() {
     const ata = await getOrCreateAssociatedTokenAccount(connection, admin, mint, owner, true);
     return (await getAccount(connection, ata.address)).amount;
   };
+  const chainNow = async () => (await connection.getBlockTime(await connection.getSlot("confirmed"))) ?? 0;
+  const waitUntil = async (ts: number) => {
+    while ((await chainNow()) < ts) await new Promise((r) => setTimeout(r, 1000));
+  };
 
   // Payout token: a test won-pegged token with 0 decimals to keep the numbers readable.
   const payoutMint = await createMint(connection, admin, admin.publicKey, null, 0);
-  for (const k of [issuer, operator, alice, bob, carol, mallory]) {
+  for (const k of [issuer, operator, alice, bob, carol, dave, mallory]) {
     const ata = await getOrCreateAssociatedTokenAccount(connection, admin, payoutMint, k.publicKey);
     await mintTo(connection, admin, payoutMint, ata.address, admin, 100_000_000);
   }
 
+  const start = await chainNow();
+  const end = start + 25;
+  const filing = [
+    { kind: DocKind.RegistrationStatement, hash: sha256("registration statement") },
+    { kind: DocKind.Prospectus, hash: sha256("prospectus") },
+    { kind: DocKind.DueDiligence, hash: sha256("site survey and appraisal") },
+  ];
+  const args = (over: Partial<CreateAssetInput> = {}): CreateAssetInput => ({
+    assetType: AssetType.RooftopSolar,
+    name: "미음산단 A동 지붕 태양광",
+    location: "부산 강서구 미음산단",
+    docHash: sha256("asset documents"),
+    docUri: "https://example.org/asset-0.json",
+    docs: filing,
+    offeringStart: start - 5,
+    offeringEnd: end,
+    minUnits: 600,
+    unitPrice: 10_000,
+    totalUnits: 1_000,
+    retailCapUnits: 300,
+    verifier: verifier.publicKey,
+    reporter: reporter.publicKey,
+    metricUnit: MetricUnit.WattHour,
+    toleranceBps: 500,
+    investorShareBps: 8_000,
+    splits: [{ recipient: operator.publicKey, bps: 2_000, role: 0 }],
+    co2Factor: 459, // g CO2 per kWh of grid power displaced
+    ...over,
+  });
+
   console.log("platform");
-  await as(admin).initPlatform(kyc.publicKey);
+  await as(admin).initPlatform(kyc.publicKey, registrar.publicKey);
   await expectFailure(
     "registering an asset before issuer approval",
-    () =>
-      as(issuer).createAsset(
-        {
-          assetType: AssetType.RooftopSolar,
-          name: "x",
-          location: "x",
-          docHash: sha256("x"),
-          docUri: "",
-          unitPrice: 1,
-          totalUnits: 1,
-          retailCapUnits: 0,
-          verifier: verifier.publicKey,
-          reporter: reporter.publicKey,
-          metricUnit: MetricUnit.WattHour,
-          toleranceBps: 0,
-          investorShareBps: 10_000,
-          splits: [],
-        },
-        payoutMint,
-      ),
+    () => as(issuer).createAsset(args({ name: "x" }), payoutMint),
     "AccountNotInitialized",
   );
   await as(admin).setIssuer(issuer.publicKey, true, "테스트 운용사");
@@ -113,74 +136,109 @@ async function main() {
     () => as(admin).setInvestor(alice.publicKey, InvestorStatus.Approved, InvestorClass.Retail),
     "Unauthorized",
   );
-  await as(kyc).setInvestor(alice.publicKey, InvestorStatus.Approved, InvestorClass.Retail);
-  await as(kyc).setInvestor(bob.publicKey, InvestorStatus.Approved, InvestorClass.Retail);
+  for (const k of [alice, bob, dave]) await as(kyc).setInvestor(k.publicKey, InvestorStatus.Approved, InvestorClass.Retail);
   await as(kyc).setInvestor(carol.publicKey, InvestorStatus.Approved, InvestorClass.Professional);
   ok("platform, issuer and investor registry set up");
 
-  console.log("asset");
+  console.log("filing and review");
   await expectFailure(
     "shares that do not add up to 100%",
-    () =>
-      as(issuer).createAsset(
-        {
-          assetType: AssetType.RooftopSolar,
-          name: "bad",
-          location: "bad",
-          docHash: sha256("bad"),
-          docUri: "",
-          unitPrice: 10_000,
-          totalUnits: 1_000,
-          retailCapUnits: 300,
-          verifier: verifier.publicKey,
-          reporter: reporter.publicKey,
-          metricUnit: MetricUnit.WattHour,
-          toleranceBps: 500,
-          investorShareBps: 8_000,
-          splits: [{ recipient: operator.publicKey, bps: 1_000, role: 0 }],
-        },
-        payoutMint,
-      ),
+    () => as(issuer).createAsset(args({ investorShareBps: 8_000, splits: [{ recipient: operator.publicKey, bps: 1_000, role: 0 }] }), payoutMint),
     "SplitsMustSumToWhole",
   );
-  const { asset, id } = await as(issuer).createAsset(
-    {
-      assetType: AssetType.RooftopSolar,
-      name: "미음산단 A동 지붕 태양광",
-      location: "부산 강서구 미음산단",
-      docHash: sha256("asset documents"),
-      docUri: "https://example.org/asset-0.json",
-      unitPrice: 10_000,
-      totalUnits: 1_000,
-      retailCapUnits: 300,
-      verifier: verifier.publicKey,
-      reporter: reporter.publicKey,
-      metricUnit: MetricUnit.WattHour,
-      toleranceBps: 500,
-      investorShareBps: 8_000,
-      splits: [{ recipient: operator.publicKey, bps: 2_000, role: 0 }],
-    },
-    payoutMint,
-  );
+  await expectFailure("a minimum above the total", () => as(issuer).createAsset(args({ minUnits: 1_001 }), payoutMint), "InvalidArgument");
+  const { asset, id } = await as(issuer).createAsset(args(), payoutMint);
+  // Two more offerings that close at the same time: one misses its minimum, one loses a subscriber.
+  const { asset: thin } = await as(issuer).createAsset(args({ name: "모집 미달 상품", minUnits: 500 }), payoutMint);
+  const { asset: small } = await as(issuer).createAsset(args({ name: "소형 상품", totalUnits: 100, minUnits: 10, retailCapUnits: 100 }), payoutMint);
+  const { asset: unfiled } = await as(issuer).createAsset(args({ name: "서류 없음", docs: [] }), payoutMint);
   assert.equal(id, 0n);
   const created = await as(issuer).fetchAsset(asset);
-  assert.equal(created.name, "미음산단 A동 지붕 태양광");
+  assert.equal(created.status, AssetStatus.Draft);
+  assert.equal(created.docs.length, 3);
   assert.equal(created.unitMint.toBase58(), pda.unitMint(asset).toBase58());
-  const mintInfo = await connection.getAccountInfo(created.unitMint);
-  assert.equal(mintInfo?.owner.toBase58(), TOKEN_2022_PROGRAM_ID.toBase58());
-  ok("asset registered with a Token-2022 unit mint");
+  assert.equal((await connection.getAccountInfo(created.unitMint))?.owner.toBase58(), TOKEN_2022_PROGRAM_ID.toBase58());
+  ok("asset filed with document hashes and a Token-2022 unit mint, waiting for review");
 
-  console.log("subscription");
-  await as(alice).subscribe(asset, 300);
-  await as(bob).subscribe(asset, 100);
-  const aliceUnits = await getAccount(connection, unitAccount(asset, alice.publicKey), "confirmed", TOKEN_2022_PROGRAM_ID);
-  assert.equal(aliceUnits.amount, 300n);
-  assert.equal(aliceUnits.isFrozen, true);
-  assert.equal(await balance(payoutMint, alice.publicKey), 100_000_000n - 3_000_000n);
-  ok("approved investors subscribe; unit accounts stay frozen at rest");
+  await expectFailure("subscribing before the registrar's review", () => as(alice).subscribe(asset, 10), "OfferingClosed");
+  await expectFailure("approving an issuance without the registrar key", () => as(issuer).approveIssuance(asset), "Unauthorized");
+  await expectFailure("approving an issuance with no documents filed", () => as(registrar).approveIssuance(unfiled), "MissingDocuments");
+  for (const a of [asset, thin, small]) await as(registrar).approveIssuance(a);
+  assert.equal((await as(issuer).fetchAsset(asset)).status, AssetStatus.Offering);
+  ok("the registrar's approval opens the subscription period");
 
-  await expectFailure("a retail holder going over the cap", () => as(alice).subscribe(asset, 1), "RetailCapExceeded");
+  console.log("subscription period");
+  await as(alice).subscribe(asset, 200);
+  await as(alice).subscribe(asset, 100);
+  await as(bob).subscribe(asset, 300);
+  await as(carol).subscribe(asset, 900); // over the retail limit, allowed for a professional
+  await expectFailure("a retail subscriber going over the per-person limit", () => as(alice).subscribe(asset, 1), "RetailCapExceeded");
   await expectFailure("an unapproved wallet subscribing", () => as(mallory).subscribe(asset, 10), "AccountNotInitialized");
+  await as(alice).subscribe(thin, 100);
+  await as(alice).subscribe(small, 50);
+  await as(dave).subscribe(small, 50);
+  let a0 = await as(issuer).fetchAsset(asset);
+  assert.equal(a0.unitsRequested.toString(), "1500");
+  assert.equal(a0.subscriberCount, 3);
+  assert.equal(a0.escrow.toString(), "15000000");
+  assert.equal((await getMint(connection, created.unitMint, "confirmed", TOKEN_2022_PROGRAM_ID)).supply, 0n);
+  assert.equal(await balance(payoutMint, alice.publicKey), 100_000_000n - 3_000_000n - 1_000_000n - 500_000n);
+  ok("subscriptions wait in escrow; nothing is issued before the close");
+
+  await expectFailure("closing the offering before the period ends", () => as(carol).finalizeOffering(asset), "OfferingNotEnded");
+  await expectFailure("settling a subscription before the close", () => as(carol).settleSubscription(asset, alice.publicKey), "WrongAssetStatus");
+  await as(kyc).setInvestor(dave.publicKey, InvestorStatus.Revoked, InvestorClass.Retail);
+  await waitUntil(end + 1);
+  await expectFailure("subscribing after the period ended", () => as(bob).subscribe(asset, 1), "NotInOfferingWindow");
+
+  console.log("close, allocation, issuance");
+  // Anyone can run the close and the settlements; here an outsider does it.
+  for (const a of [asset, thin, small]) await as(mallory).finalizeOffering(a);
+  a0 = await as(issuer).fetchAsset(asset);
+  assert.equal(a0.status, AssetStatus.Issued);
+  assert.equal(a0.allocNum.toString(), "1000");
+  assert.equal(a0.allocDen.toString(), "1500");
+  const before = await Promise.all([alice, bob, carol].map((k) => balance(payoutMint, k.publicKey)));
+  for (const k of [alice, bob, carol]) await as(mallory).settleSubscription(asset, k.publicKey);
+  const after = await Promise.all([alice, bob, carol].map((k) => balance(payoutMint, k.publicKey)));
+  assert.deepEqual(after.map((x, i) => x - before[i]), [1_000_000n, 1_000_000n, 3_000_000n]);
+  const units = async (k: Keypair, a = asset) => (await as(k).fetchPosition(a, k.publicKey))?.units.toString() ?? "0";
+  assert.deepEqual([await units(alice), await units(bob), await units(carol)], ["200", "200", "600"]);
+  const aliceUnits = await getAccount(connection, unitAccount(asset, alice.publicKey), "confirmed", TOKEN_2022_PROGRAM_ID);
+  assert.equal(aliceUnits.amount, 200n);
+  assert.equal(aliceUnits.isFrozen, true);
+  a0 = await as(issuer).fetchAsset(asset);
+  assert.equal(a0.unitsSold.toString(), "1000");
+  assert.equal(a0.escrow.toString(), "0");
+  assert.equal(a0.raised.toString(), "10000000");
+  ok("oversubscribed 1,500 for 1,000: allocated 2/3 each, the excess refunded, units issued frozen");
+  await expectFailure("settling the same subscription twice", () => as(mallory).settleSubscription(asset, alice.publicKey), "AlreadySettled");
+
+  const thinAsset = await as(issuer).fetchAsset(thin);
+  assert.equal(thinAsset.status, AssetStatus.Cancelled);
+  const aliceBeforeRefund = await balance(payoutMint, alice.publicKey);
+  await as(mallory).settleSubscription(thin, alice.publicKey);
+  assert.equal((await balance(payoutMint, alice.publicKey)) - aliceBeforeRefund, 1_000_000n);
+  assert.equal(await units(alice, thin), "0");
+  await expectFailure("the issuer taking money from a cancelled offering", () => as(issuer).withdrawRaise(thin, 1), "WrongAssetStatus");
+  await expectFailure("reporting on an asset that was never issued", () =>
+    as(reporter).submitReport(thin, { periodStart: start - 86_400, periodEnd: start - 1, metric: 1, revenue: 1, dataHash: sha256("t"), dataUri: "" }),
+    "WrongAssetStatus");
+  ok("an offering below its minimum is cancelled and every subscriber is refunded in full");
+
+  const daveBefore = await balance(payoutMint, dave.publicKey);
+  await as(mallory).settleSubscription(small, dave.publicKey);
+  await as(mallory).settleSubscription(small, alice.publicKey);
+  assert.equal((await balance(payoutMint, dave.publicKey)) - daveBefore, 500_000n);
+  assert.equal(await units(dave, small), "0");
+  assert.equal(await units(alice, small), "50");
+  ok("a subscriber who lost approval before the close gets a full refund, not units");
+
+  await expectFailure("a supply check without the registrar key", () => as(admin).attestSupply(asset), "Unauthorized");
+  await as(registrar).attestSupply(asset);
+  assert.equal((await as(issuer).fetchAsset(asset)).supplyChecks, 1);
+  ok("the registrar attests that token supply matches the issued units");
+
   await expectFailure("moving units outside the program", async () => {
     const tx = new Transaction().add(
       createTransferCheckedInstruction(
@@ -198,7 +256,7 @@ async function main() {
   }, "frozen");
 
   console.log("report 0: within tolerance");
-  const now = Math.floor(Date.now() / 1000);
+  const now = await chainNow();
   const day = 86_400;
   const base = now - 10 * day; // three finished days, well in the past
   await expectFailure(
@@ -256,26 +314,37 @@ async function main() {
   const operatorBefore = await balance(payoutMint, operator.publicKey);
   await as(issuer).settleReport(asset, 0);
   assert.equal((await balance(payoutMint, operator.publicKey)) - operatorBefore, 200_000n);
-  assert.equal(await as(alice).claimable(asset, alice.publicKey), 600_000n);
-  assert.equal(await as(bob).claimable(asset, bob.publicKey), 200_000n);
+  // 800,000 over 1,000 units = 800 per unit.
+  assert.equal(await as(alice).claimable(asset, alice.publicKey), 160_000n);
+  assert.equal(await as(bob).claimable(asset, bob.publicKey), 160_000n);
+  assert.equal(await as(carol).claimable(asset, carol.publicKey), 480_000n);
   ok("verified report settles: 20% to the operator, 80% credited to units pro rata");
   await expectFailure("settling the same report twice", () => as(issuer).settleReport(asset, 0), "WrongReportStatus");
 
   const aliceBefore = await balance(payoutMint, alice.publicKey);
   await as(alice).claim(asset);
-  assert.equal((await balance(payoutMint, alice.publicKey)) - aliceBefore, 600_000n);
+  assert.equal((await balance(payoutMint, alice.publicKey)) - aliceBefore, 160_000n);
   await expectFailure("claiming with nothing credited", () => as(alice).claim(asset), "NothingToClaim");
   ok("holder claims the credited payout once");
 
   console.log("transfer between approved holders");
   await as(alice).transferUnits(asset, bob.publicKey, 100);
-  assert.equal((await as(alice).fetchPosition(asset, alice.publicKey))!.units.toString(), "200");
-  assert.equal((await as(bob).fetchPosition(asset, bob.publicKey))!.units.toString(), "200");
+  assert.equal(await units(alice), "100");
+  assert.equal(await units(bob), "300");
   // Bob keeps what he earned before the transfer, and gains nothing retroactively.
-  assert.equal(await as(bob).claimable(asset, bob.publicKey), 200_000n);
+  assert.equal(await as(bob).claimable(asset, bob.publicKey), 160_000n);
   await expectFailure("transferring to an unapproved wallet", () => as(alice).transferUnits(asset, mallory.publicKey, 10), "AccountNotInitialized");
-  await expectFailure("a transfer that breaks the retail cap", () => as(alice).transferUnits(asset, bob.publicKey, 150), "RetailCapExceeded");
+  await expectFailure("a transfer that breaks the retail cap", () => as(alice).transferUnits(asset, bob.publicKey, 1), "RetailCapExceeded");
   ok("units move only through the program, with payout history kept straight");
+
+  console.log("disposal restriction");
+  await expectFailure("a restriction set by someone other than the platform admin", () => as(issuer).setRestriction(asset, bob.publicKey, 50, sha256("pledge")), "Unauthorized");
+  await as(admin).setRestriction(asset, bob.publicKey, 50, sha256("pledge to a lender"));
+  await expectFailure("transferring restricted units", () => as(bob).transferUnits(asset, carol.publicKey, 260), "UnitsLocked");
+  await as(bob).transferUnits(asset, carol.publicKey, 250);
+  assert.equal(await units(bob), "50");
+  assert.equal(await units(carol), "850");
+  ok("restricted units stay put; the rest can move");
 
   console.log("report 1: outside tolerance");
   await as(reporter).submitReport(asset, {
@@ -298,10 +367,13 @@ async function main() {
   );
   await as(verifier).resolveReport(asset, 1, true, 1_000, 1_000_000, sha256("n1"));
   await as(issuer).settleReport(asset, 1);
-  // 800,000 over 400 units = 2,000 per unit. Alice and Bob now hold 200 each.
-  assert.equal(await as(alice).claimable(asset, alice.publicKey), 400_000n);
-  assert.equal(await as(bob).claimable(asset, bob.publicKey), 600_000n);
-  ok("flagged report is blocked until the verifier corrects it");
+  // 800 per unit again. Alice 100, Bob 50, Carol 850.
+  assert.equal(await as(alice).claimable(asset, alice.publicKey), 80_000n);
+  assert.equal(await as(bob).claimable(asset, bob.publicKey), 200_000n);
+  assert.equal(await as(carol).claimable(asset, carol.publicKey), 1_160_000n);
+  // Two settled periods of 1,000 Wh at 459 g per kWh.
+  assert.equal((await as(issuer).fetchAsset(asset)).totalCo2G.toString(), "918");
+  ok("flagged report is blocked until the verifier corrects it; CO2 counts only settled output");
 
   console.log("report 2: rejected");
   await as(reporter).submitReport(asset, {
@@ -336,42 +408,43 @@ async function main() {
     () => as(issuer).forceTransfer(asset, bob.publicKey, carol.publicKey, 50, sha256("court order")),
     "Unauthorized",
   );
+  // A court order can move restricted units; the restriction shrinks with the holding.
   await as(admin).forceTransfer(asset, bob.publicKey, carol.publicKey, 50, sha256("court order"));
-  assert.equal((await as(bob).fetchPosition(asset, bob.publicKey))!.units.toString(), "150");
-  assert.equal((await as(carol).fetchPosition(asset, carol.publicKey))!.units.toString(), "50");
-  assert.equal(await as(bob).claimable(asset, bob.publicKey), 600_000n);
-  assert.equal(await as(carol).claimable(asset, carol.publicKey), 0n);
+  const bobPosition = (await as(bob).fetchPosition(asset, bob.publicKey))!;
+  assert.equal(bobPosition.units.toString(), "0");
+  assert.equal(bobPosition.locked.toString(), "0");
+  assert.equal(await units(carol), "900");
+  assert.equal(await as(bob).claimable(asset, bob.publicKey), 200_000n);
+  assert.equal(await as(carol).claimable(asset, carol.publicKey), 1_160_000n);
   ok("platform admin can move units on a recorded legal ground");
 
-  console.log("professional investor and revocation");
-  await as(carol).subscribe(asset, 500); // over the retail cap, allowed for a professional
-  await as(kyc).setInvestor(bob.publicKey, InvestorStatus.Revoked, InvestorClass.Retail);
-  await expectFailure("a revoked holder transferring", () => as(bob).transferUnits(asset, alice.publicKey, 10), "InvestorNotApproved");
-  await as(bob).claim(asset); // a revoked holder can still collect what is already theirs
-  ok("professional class skips the retail cap; revoked holder is frozen in place");
+  console.log("after issuance and revocation");
+  await expectFailure("subscribing after issuance", () => as(carol).subscribe(asset, 1), "OfferingClosed");
+  await as(kyc).setInvestor(alice.publicKey, InvestorStatus.Revoked, InvestorClass.Retail);
+  await expectFailure("a revoked holder transferring", () => as(alice).transferUnits(asset, carol.publicKey, 10), "InvestorNotApproved");
+  await as(alice).claim(asset); // a revoked holder can still collect what is already theirs
+  ok("revoked holder is frozen in place but keeps what was earned");
 
   console.log("accounting");
+  await as(bob).claim(asset);
+  await as(carol).claim(asset);
   const finalAsset = await as(issuer).fetchAsset(asset);
-  await as(alice).claim(asset);
   const vault = (await getAccount(connection, finalAsset.payoutVault)).amount;
   const claimed = await Promise.all(
-    [alice, bob, carol].map(async (k) =>
-      BigInt((await as(k).fetchPosition(asset, k.publicKey))!.claimed.toString()),
-    ),
+    [alice, bob, carol].map(async (k) => BigInt((await as(k).fetchPosition(asset, k.publicKey))!.claimed.toString())),
   );
   const totalClaimed = claimed.reduce((a, b) => a + b, 0n);
   assert.equal(BigInt(finalAsset.totalToInvestors.toString()), 1_600_000n);
   assert.equal(totalClaimed + vault, 1_600_000n);
-  assert.equal(finalAsset.unitsSold.toString(), "900");
+  assert.equal(finalAsset.unitsSold.toString(), "1000");
   ok(`credited ${finalAsset.totalToInvestors} = claimed ${totalClaimed} + left in vault ${vault}`);
 
   const issuerBefore = await balance(payoutMint, issuer.publicKey);
-  await as(issuer).withdrawRaise(asset, 9_000_000);
-  assert.equal((await balance(payoutMint, issuer.publicKey)) - issuerBefore, 9_000_000n);
+  await as(issuer).withdrawRaise(asset, 10_000_000);
+  assert.equal((await balance(payoutMint, issuer.publicKey)) - issuerBefore, 10_000_000n);
   await expectFailure("withdrawing more than was raised", () => as(issuer).withdrawRaise(asset, 1), "InvalidArgument");
-  await as(issuer).closeOffering(asset);
-  await expectFailure("subscribing after the offering closed", () => as(carol).subscribe(asset, 1), "OfferingClosed");
-  ok("issuer withdraws exactly what was raised; closed offering takes no more");
+  await as(registrar).attestSupply(asset);
+  ok("issuer takes exactly the money for issued units; supply still matches after transfers");
 
   console.log(`\nall ${passed} checks passed`);
 }

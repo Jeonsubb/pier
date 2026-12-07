@@ -21,7 +21,9 @@ import {
 } from "@solana/web3.js";
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo } from "@solana/spl-token";
 import {
+  AssetStatus,
   AssetType,
+  DocKind,
   InvestorClass,
   InvestorStatus,
   MetricUnit,
@@ -61,6 +63,7 @@ const sha256 = (data: string | Buffer) => Array.from(createHash("sha256").update
 const ROLES = [
   "admin",
   "kyc",
+  "registrar",
   "issuer",
   "verifier",
   "reporter",
@@ -137,6 +140,37 @@ function daysBack(count: number, endOffset: number): string[] {
   return out;
 }
 
+// Filed documents. The files are short demo stand-ins; their hashes go on chain,
+// so anyone can fetch a file and check it against the asset.
+const docTitles: Record<number, string> = {
+  [DocKind.RegistrationStatement]: "증권신고서",
+  [DocKind.Prospectus]: "투자설명서",
+  [DocKind.DueDiligence]: "기초자산 실사·감정 보고서",
+  [DocKind.TrustAgreement]: "신탁계약서",
+  [DocKind.OperatingAgreement]: "운영·절감 계약서",
+};
+function fileDocs(folder: string, title: string, kinds: number[], facts: Record<string, unknown>) {
+  const docs = kinds.map((kind) => {
+    const file = writeJson(`docs/${folder}/${kind}.json`, {
+      document: docTitles[kind],
+      asset: title,
+      facts,
+      note: "데모용 모의 서류입니다. 실제 발행에서는 이 자리에 금융감독원 제출본과 계약서 원문이 들어갑니다.",
+    });
+    return { kind, hash: file.hash };
+  });
+  return { docs, docUri: `data/docs/${folder}/` };
+}
+
+/** Unix time on the cluster, which is what the program checks offering periods against. */
+async function chainNow(): Promise<number> {
+  return (await connection.getBlockTime(await connection.getSlot("confirmed"))) ?? Math.floor(Date.now() / 1000);
+}
+async function waitUntil(ts: number) {
+  while ((await chainNow()) < ts) await new Promise((r) => setTimeout(r, 1500));
+}
+const kstEndOfDay = (isoDate: string) => Math.floor(new Date(`${isoDate}T23:59:59+09:00`).getTime() / 1000);
+
 async function main() {
   console.log(`cluster: ${CLUSTER} (${RPC_URL})`);
   console.log(`program: ${PROGRAM_ID.toBase58()}`);
@@ -183,7 +217,7 @@ async function main() {
   // ----- platform and registry -----
   const platform = await as("admin").fetchPlatform();
   if (!platform) {
-    await as("admin").initPlatform(keys.kyc.publicKey);
+    await as("admin").initPlatform(keys.kyc.publicKey, keys.registrar.publicKey);
     console.log("platform initialized");
   } else if (platform.admin.toBase58() !== keys.admin.publicKey.toBase58()) {
     throw new Error("a platform already exists on this cluster under another admin key");
@@ -215,13 +249,25 @@ async function main() {
       formula: "기대 발전량 = 설비 용량 x (일사량 / 1000) x 성능비",
     },
   });
+  // Both operating assets go through the full issuance process in one short window:
+  // filed, reviewed, subscribed, closed and allocated. Their history follows.
+  const issueStart = await chainNow();
+  const issueEnd = issueStart + 45;
+  const solarFiling = fileDocs("solar-1", "미음산단 물류창고 지붕 태양광 1호",
+    [DocKind.RegistrationStatement, DocKind.Prospectus, DocKind.DueDiligence, DocKind.TrustAgreement],
+    { capacityKw: site.capacityKw, location: "부산 강서구 미음산업단지", units: 60_000, unitPrice: 10_000 });
   const solar = await as("issuer").createAsset(
     {
       assetType: AssetType.RooftopSolar,
       name: "미음산단 물류창고 지붕 태양광 1호",
       location: "부산 강서구 미음산업단지",
       docHash: solarDoc.hash,
-      docUri: solarDoc.uri,
+      docUri: solarFiling.docUri,
+      docs: solarFiling.docs,
+      offeringStart: issueStart - 60,
+      offeringEnd: issueEnd,
+      minUnits: 36_000,
+      co2Factor: 459, // g CO2 per kWh (grid emission factor, about 0.459 tCO2/MWh)
       unitPrice: 10_000,
       totalUnits: 60_000,
       retailCapUnits: 2_000,
@@ -235,9 +281,120 @@ async function main() {
     payoutMint,
   );
   console.log(`solar asset #${solar.id}: ${solar.asset.toBase58()}`);
+
+  // =====================================================================
+  // Asset 2: ship energy-saving device
+  // =====================================================================
+  const profile: ShipProfile = {
+    baselineKgPerNm: 95,
+    referenceSpeedKnots: 12,
+    contractedSavingRate: 0.08,
+    fuelPricePerTonne: 800_000,
+    carbonCostPerTonneFuel: 180_000,
+  };
+  const route: [string, string, number][] = [
+    ["부산", "싱가포르", 2_500],
+    ["싱가포르", "콜롬보", 1_570],
+    ["콜롬보", "수에즈", 3_400],
+    ["수에즈", "로테르담", 3_300],
+    ["로테르담", "알헤시라스", 1_350],
+    ["알헤시라스", "수에즈", 1_950],
+    ["수에즈", "싱가포르", 5_000],
+    ["싱가포르", "부산", 2_500],
+  ];
+  const legs: VoyageLeg[] = [];
+  let cursor = 0;
+  const shipRandom = mulberry32(51);
+  // One and a half round trips, so there is history and a few legs left to report.
+  const voyage = [...route, ...route.slice(0, 4)];
+  voyage.forEach(([from, to, distanceNm], i) => {
+    const speed = 11.4 + 1.2 * shipRandom();
+    const hours = distanceNm / speed;
+    const departure = new Date(cursor);
+    const arrival = new Date(cursor + hours * 3_600_000);
+    cursor = arrival.getTime() + 36 * 3_600_000;
+    const leg: VoyageLeg = {
+      id: `leg-${i + 1}`,
+      from,
+      to,
+      departure: departure.toISOString(),
+      arrival: arrival.toISOString(),
+      distanceNm,
+      averageSpeedKnots: Number(speed.toFixed(2)),
+      reportedFuelKg: 0,
+    };
+    // Actual saving rate on the leg. One leg claims twice the contracted saving.
+    const rate = i === 8 ? 0.165 : 0.066 + 0.03 * shipRandom();
+    leg.reportedFuelKg = Math.round(baselineFuelKg(profile, leg) * (1 - rate));
+    legs.push(leg);
+  });
+  // Shift the whole voyage so the last leg arrived two days ago.
+  const shift = Date.now() - 2 * 86_400_000 - new Date(legs[legs.length - 1].arrival).getTime();
+  for (const leg of legs) {
+    leg.departure = new Date(new Date(leg.departure).getTime() + shift).toISOString();
+    leg.arrival = new Date(new Date(leg.arrival).getTime() + shift).toISOString();
+  }
+  const shipDoc = writeJson("ship/asset.json", {
+    kind: "ship-energy-saving-device",
+    title: "벌크선 풍력 보조 추진 장치 개조",
+    profile,
+    note: "데모용 가상 선박입니다. 항차, 연료 소모, 단가는 모의값입니다.",
+    verification: {
+      reported: "항차별 실제 연료 소모로 계산한 절감량",
+      reference: "항차 거리와 속력으로 다시 계산한 기준 소모량 x 계약 절감률",
+      split: "절감액을 투자자 60%, 용선자 25%, 선주 15%로 나눔",
+    },
+  });
+  const shipFiling = fileDocs("ship-1", "벌크선 풍력 보조 추진 장치 개조",
+    [DocKind.RegistrationStatement, DocKind.Prospectus, DocKind.DueDiligence, DocKind.OperatingAgreement],
+    { vessel: "데모 벌크선 (부산항 선적)", units: 300_000, unitPrice: 10_000, split: "투자자 60%, 용선자 25%, 선주 15%" });
+  const ship = await as("issuer").createAsset(
+    {
+      assetType: AssetType.ShipEnergySaving,
+      name: "벌크선 풍력 보조 추진 장치 개조",
+      location: "부산항 선적 (데모 선박)",
+      docHash: shipDoc.hash,
+      docUri: shipFiling.docUri,
+      docs: shipFiling.docs,
+      offeringStart: issueStart - 60,
+      offeringEnd: issueEnd,
+      minUnits: 150_000,
+      co2Factor: 3_114_000, // g CO2 per tonne of heavy fuel oil not burned (IMO factor 3.114)
+      unitPrice: 10_000,
+      totalUnits: 300_000,
+      retailCapUnits: 2_000,
+      verifier: keys.verifier.publicKey,
+      reporter: keys.reporter.publicKey,
+      metricUnit: MetricUnit.FuelKilogram,
+      toleranceBps: 2_500,
+      investorShareBps: 6_000,
+      splits: [
+        { recipient: keys.charterer.publicKey, bps: 2_500, role: 2 },
+        { recipient: keys.shipOwner.publicKey, bps: 1_500, role: 1 },
+      ],
+    },
+    payoutMint,
+  );
+  console.log(`ship asset #${ship.id}: ${ship.asset.toBase58()}`);
+
+  // ----- issuance: review, subscriptions, close, allocation -----
+  for (const asset of [solar.asset, ship.asset]) await as("registrar").approveIssuance(asset);
+  console.log("issuance approved by the registrar; offering open");
   await as("investorA").subscribe(solar.asset, 1_500);
   await as("investorB").subscribe(solar.asset, 800);
   await as("investorC").subscribe(solar.asset, 50_000);
+  await as("investorA").subscribe(ship.asset, 500);
+  await as("investorC").subscribe(ship.asset, 250_000);
+  console.log("waiting for the subscription period to end");
+  await waitUntil(issueEnd + 1);
+  for (const asset of [solar.asset, ship.asset]) {
+    await as("admin").finalizeOffering(asset);
+    for (const s of await as("admin").fetchSubscriptions(asset)) {
+      await as("admin").settleSubscription(asset, s.account.investor);
+    }
+    await as("registrar").attestSupply(asset);
+  }
+  console.log("allocated and issued; supply attested");
 
   // 30 finished days. The last ones are left unsubmitted, so the demo's data
   // collector has real past days to submit instead of inventing future ones.
@@ -331,95 +488,6 @@ async function main() {
   writeJson("solar/index.json", { asset: solar.asset.toBase58(), site, days: solarIndex });
   console.log(`\nsolar reports seeded: ${solarIndex.length} days`);
 
-  // =====================================================================
-  // Asset 2: ship energy-saving device
-  // =====================================================================
-  const profile: ShipProfile = {
-    baselineKgPerNm: 95,
-    referenceSpeedKnots: 12,
-    contractedSavingRate: 0.08,
-    fuelPricePerTonne: 800_000,
-    carbonCostPerTonneFuel: 180_000,
-  };
-  const route: [string, string, number][] = [
-    ["부산", "싱가포르", 2_500],
-    ["싱가포르", "콜롬보", 1_570],
-    ["콜롬보", "수에즈", 3_400],
-    ["수에즈", "로테르담", 3_300],
-    ["로테르담", "알헤시라스", 1_350],
-    ["알헤시라스", "수에즈", 1_950],
-    ["수에즈", "싱가포르", 5_000],
-    ["싱가포르", "부산", 2_500],
-  ];
-  const legs: VoyageLeg[] = [];
-  let cursor = 0;
-  const shipRandom = mulberry32(51);
-  // One and a half round trips, so there is history and a few legs left to report.
-  const voyage = [...route, ...route.slice(0, 4)];
-  voyage.forEach(([from, to, distanceNm], i) => {
-    const speed = 11.4 + 1.2 * shipRandom();
-    const hours = distanceNm / speed;
-    const departure = new Date(cursor);
-    const arrival = new Date(cursor + hours * 3_600_000);
-    cursor = arrival.getTime() + 36 * 3_600_000;
-    const leg: VoyageLeg = {
-      id: `leg-${i + 1}`,
-      from,
-      to,
-      departure: departure.toISOString(),
-      arrival: arrival.toISOString(),
-      distanceNm,
-      averageSpeedKnots: Number(speed.toFixed(2)),
-      reportedFuelKg: 0,
-    };
-    // Actual saving rate on the leg. One leg claims twice the contracted saving.
-    const rate = i === 8 ? 0.165 : 0.066 + 0.03 * shipRandom();
-    leg.reportedFuelKg = Math.round(baselineFuelKg(profile, leg) * (1 - rate));
-    legs.push(leg);
-  });
-  // Shift the whole voyage so the last leg arrived two days ago.
-  const shift = Date.now() - 2 * 86_400_000 - new Date(legs[legs.length - 1].arrival).getTime();
-  for (const leg of legs) {
-    leg.departure = new Date(new Date(leg.departure).getTime() + shift).toISOString();
-    leg.arrival = new Date(new Date(leg.arrival).getTime() + shift).toISOString();
-  }
-  const shipDoc = writeJson("ship/asset.json", {
-    kind: "ship-energy-saving-device",
-    title: "벌크선 풍력 보조 추진 장치 개조",
-    profile,
-    note: "데모용 가상 선박입니다. 항차, 연료 소모, 단가는 모의값입니다.",
-    verification: {
-      reported: "항차별 실제 연료 소모로 계산한 절감량",
-      reference: "항차 거리와 속력으로 다시 계산한 기준 소모량 x 계약 절감률",
-      split: "절감액을 투자자 60%, 용선자 25%, 선주 15%로 나눔",
-    },
-  });
-  const ship = await as("issuer").createAsset(
-    {
-      assetType: AssetType.ShipEnergySaving,
-      name: "벌크선 풍력 보조 추진 장치 개조",
-      location: "부산항 선적 (데모 선박)",
-      docHash: shipDoc.hash,
-      docUri: shipDoc.uri,
-      unitPrice: 10_000,
-      totalUnits: 300_000,
-      retailCapUnits: 2_000,
-      verifier: keys.verifier.publicKey,
-      reporter: keys.reporter.publicKey,
-      metricUnit: MetricUnit.FuelKilogram,
-      toleranceBps: 2_500,
-      investorShareBps: 6_000,
-      splits: [
-        { recipient: keys.charterer.publicKey, bps: 2_500, role: 2 },
-        { recipient: keys.shipOwner.publicKey, bps: 1_500, role: 1 },
-      ],
-    },
-    payoutMint,
-  );
-  console.log(`ship asset #${ship.id}: ${ship.asset.toBase58()}`);
-  await as("investorA").subscribe(ship.asset, 500);
-  await as("investorC").subscribe(ship.asset, 250_000);
-
   const shipIndex: any[] = [];
   for (let i = 0; i < legs.length; i++) {
     const leg = legs[i];
@@ -471,6 +539,77 @@ async function main() {
   // Investor A collects once, so the demo shows a claim in the history.
   await as("investorA").claim(solar.asset);
 
+  // =====================================================================
+  // Asset 3: a second rooftop, open for subscription through the review week
+  // =====================================================================
+  const openStart = await chainNow();
+  const solar2Filing = fileDocs("solar-2", "국제물류산단 창고 지붕 태양광 2호",
+    [DocKind.RegistrationStatement, DocKind.Prospectus, DocKind.DueDiligence, DocKind.TrustAgreement],
+    { capacityKw: 300, location: "부산 강서구 국제산업물류도시", units: 36_000, unitPrice: 10_000 });
+  const solar2 = await as("issuer").createAsset(
+    {
+      assetType: AssetType.RooftopSolar,
+      name: "국제물류산단 창고 지붕 태양광 2호",
+      location: "부산 강서구 국제산업물류도시",
+      docHash: solarDoc.hash,
+      docUri: solar2Filing.docUri,
+      docs: solar2Filing.docs,
+      offeringStart: openStart - 60,
+      offeringEnd: kstEndOfDay(process.env.OFFERING_END_DATE ?? "2026-12-14"),
+      minUnits: 21_600,
+      co2Factor: 459,
+      unitPrice: 10_000,
+      totalUnits: 36_000,
+      retailCapUnits: 2_000,
+      verifier: keys.verifier.publicKey,
+      reporter: keys.reporter.publicKey,
+      metricUnit: MetricUnit.WattHour,
+      toleranceBps: 1_000,
+      investorShareBps: 8_000,
+      splits: [{ recipient: keys.issuer.publicKey, bps: 2_000, role: 0 }],
+    },
+    payoutMint,
+  );
+  await as("registrar").approveIssuance(solar2.asset);
+  await as("investorB").subscribe(solar2.asset, 1_000);
+  await as("investorC").subscribe(solar2.asset, 14_000);
+  console.log(`open offering #${solar2.id}: ${solar2.asset.toBase58()}`);
+
+  // =====================================================================
+  // Asset 4: filed, waiting for the registrar's review
+  // =====================================================================
+  const ship2Filing = fileDocs("ship-2", "컨테이너선 프로펠러 덕트 개조",
+    [DocKind.RegistrationStatement, DocKind.Prospectus, DocKind.DueDiligence, DocKind.OperatingAgreement],
+    { vessel: "데모 컨테이너선 (부산항 선적)", units: 120_000, unitPrice: 10_000, split: "투자자 60%, 용선자 25%, 선주 15%" });
+  const ship2 = await as("issuer").createAsset(
+    {
+      assetType: AssetType.ShipEnergySaving,
+      name: "컨테이너선 프로펠러 덕트 개조",
+      location: "부산항 선적 (데모 선박)",
+      docHash: shipDoc.hash,
+      docUri: ship2Filing.docUri,
+      docs: ship2Filing.docs,
+      offeringStart: openStart,
+      offeringEnd: kstEndOfDay(process.env.DRAFT_END_DATE ?? "2026-12-21"),
+      minUnits: 72_000,
+      co2Factor: 3_114_000,
+      unitPrice: 10_000,
+      totalUnits: 120_000,
+      retailCapUnits: 2_000,
+      verifier: keys.verifier.publicKey,
+      reporter: keys.reporter.publicKey,
+      metricUnit: MetricUnit.FuelKilogram,
+      toleranceBps: 2_500,
+      investorShareBps: 6_000,
+      splits: [
+        { recipient: keys.charterer.publicKey, bps: 2_500, role: 2 },
+        { recipient: keys.shipOwner.publicKey, bps: 1_500, role: 1 },
+      ],
+    },
+    payoutMint,
+  );
+  console.log(`filed, under review #${ship2.id}: ${ship2.asset.toBase58()}`);
+
   fs.writeFileSync(
     deploymentFile,
     JSON.stringify(
@@ -482,6 +621,8 @@ async function main() {
         assets: {
           solar: { id: Number(solar.id), address: solar.asset.toBase58() },
           ship: { id: Number(ship.id), address: ship.asset.toBase58() },
+          solar2: { id: Number(solar2.id), address: solar2.asset.toBase58() },
+          ship2: { id: Number(ship2.id), address: ship2.asset.toBase58() },
         },
         seededAt: new Date().toISOString(),
       },

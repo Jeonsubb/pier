@@ -8,6 +8,149 @@
   },
   "instructions": [
     {
+      "name": "approve_issuance",
+      "docs": [
+        "The registrar reviews the filing and approves the issuance. This fixes the",
+        "total supply ceiling and opens the offering period."
+      ],
+      "discriminator": [
+        132,
+        177,
+        54,
+        241,
+        115,
+        175,
+        154,
+        88
+      ],
+      "accounts": [
+        {
+          "name": "registrar",
+          "signer": true,
+          "relations": [
+            "platform"
+          ]
+        },
+        {
+          "name": "platform",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  116,
+                  102,
+                  111,
+                  114,
+                  109
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "asset",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "attest_supply",
+      "docs": [
+        "The registrar checks that the tokens in existence match the units the",
+        "register says were issued, and records that it did."
+      ],
+      "discriminator": [
+        196,
+        60,
+        41,
+        68,
+        162,
+        245,
+        9,
+        85
+      ],
+      "accounts": [
+        {
+          "name": "registrar",
+          "signer": true,
+          "relations": [
+            "platform"
+          ]
+        },
+        {
+          "name": "platform",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  116,
+                  102,
+                  111,
+                  114,
+                  109
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "asset",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit_mint"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "claim",
       "docs": [
         "A holder collects everything credited to their units so far."
@@ -91,52 +234,6 @@
         },
         {
           "name": "payout_token_program"
-        }
-      ],
-      "args": []
-    },
-    {
-      "name": "close_offering",
-      "discriminator": [
-        31,
-        189,
-        68,
-        162,
-        227,
-        165,
-        54,
-        124
-      ],
-      "accounts": [
-        {
-          "name": "issuer",
-          "signer": true,
-          "relations": [
-            "asset"
-          ]
-        },
-        {
-          "name": "asset",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  97,
-                  115,
-                  115,
-                  101,
-                  116
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "asset.id",
-                "account": "Asset"
-              }
-            ]
-          }
         }
       ],
       "args": []
@@ -342,6 +439,54 @@
           }
         }
       ]
+    },
+    {
+      "name": "finalize_offering",
+      "docs": [
+        "Anyone may close an offering once its period has ended. If the minimum",
+        "was reached the issuance goes ahead, pro rata if oversubscribed;",
+        "otherwise it is cancelled and every subscription will be refunded."
+      ],
+      "discriminator": [
+        169,
+        166,
+        86,
+        56,
+        188,
+        193,
+        239,
+        0
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "asset",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
     },
     {
       "name": "force_transfer",
@@ -692,6 +837,10 @@
         {
           "name": "kyc_authority",
           "type": "pubkey"
+        },
+        {
+          "name": "registrar",
+          "type": "pubkey"
         }
       ]
     },
@@ -975,6 +1124,96 @@
       ]
     },
     {
+      "name": "set_restriction",
+      "docs": [
+        "Records a disposal restriction (pledge, attachment) on a holder's units.",
+        "Restricted units keep earning but cannot be transferred."
+      ],
+      "discriminator": [
+        88,
+        190,
+        9,
+        42,
+        74,
+        242,
+        62,
+        92
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "platform"
+          ]
+        },
+        {
+          "name": "platform",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  116,
+                  102,
+                  111,
+                  114,
+                  109
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "asset",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          },
+          "relations": [
+            "position"
+          ]
+        },
+        {
+          "name": "position",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "locked_units",
+          "type": "u64"
+        },
+        {
+          "name": "reason_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "settle_report",
       "docs": [
         "The issuer pays in the revenue of a verified report. Fixed shares go to",
@@ -1073,119 +1312,33 @@
       "args": []
     },
     {
-      "name": "submit_report",
+      "name": "settle_subscription",
       "docs": [
-        "The asset's data source reports one period of performance and revenue.",
-        "",
-        "A period can be reported only after it has ended, and periods must not",
-        "overlap, so the same day or voyage cannot be reported twice."
+        "Settles one subscription after the close: issues the allocated units and",
+        "refunds the rest. Anyone may run it for any subscriber. A subscriber who",
+        "lost their approval in the meantime is refunded in full."
       ],
       "discriminator": [
-        27,
-        178,
-        64,
-        9,
-        20,
-        46,
-        250,
-        14
+        140,
+        212,
+        22,
+        211,
+        219,
+        187,
+        4,
+        131
       ],
       "accounts": [
         {
-          "name": "reporter",
-          "writable": true,
-          "signer": true,
-          "relations": [
-            "asset"
-          ]
-        },
-        {
-          "name": "asset",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  97,
-                  115,
-                  115,
-                  101,
-                  116
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "asset.id",
-                "account": "Asset"
-              }
-            ]
-          }
-        },
-        {
-          "name": "report",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  114,
-                  101,
-                  112,
-                  111,
-                  114,
-                  116
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "asset"
-              },
-              {
-                "kind": "account",
-                "path": "asset.report_count",
-                "account": "Asset"
-              }
-            ]
-          }
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "args",
-          "type": {
-            "defined": {
-              "name": "SubmitReportArgs"
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "subscribe",
-      "docs": [
-        "An approved investor buys units in the primary offering."
-      ],
-      "discriminator": [
-        254,
-        28,
-        191,
-        138,
-        156,
-        179,
-        183,
-        53
-      ],
-      "accounts": [
-        {
-          "name": "investor",
+          "name": "caller",
           "writable": true,
           "signer": true
+        },
+        {
+          "name": "investor",
+          "relations": [
+            "subscription"
+          ]
         },
         {
           "name": "investor_record",
@@ -1230,6 +1383,39 @@
                 "kind": "account",
                 "path": "asset.id",
                 "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "subscription",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  117,
+                  98,
+                  115,
+                  99,
+                  114,
+                  105,
+                  112,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "investor"
               }
             ]
           }
@@ -1345,6 +1531,223 @@
         {
           "name": "associated_token_program",
           "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "submit_report",
+      "docs": [
+        "The asset's data source reports one period of performance and revenue.",
+        "",
+        "A period can be reported only after it has ended, and periods must not",
+        "overlap, so the same day or voyage cannot be reported twice."
+      ],
+      "discriminator": [
+        27,
+        178,
+        64,
+        9,
+        20,
+        46,
+        250,
+        14
+      ],
+      "accounts": [
+        {
+          "name": "reporter",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "asset"
+          ]
+        },
+        {
+          "name": "asset",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "report",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  112,
+                  111,
+                  114,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "asset.report_count",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "SubmitReportArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "subscribe",
+      "docs": [
+        "An approved investor subscribes during the offering period. The money",
+        "waits in escrow; units are issued only after the close."
+      ],
+      "discriminator": [
+        254,
+        28,
+        191,
+        138,
+        156,
+        179,
+        183,
+        53
+      ],
+      "accounts": [
+        {
+          "name": "investor",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "investor_record",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  118,
+                  101,
+                  115,
+                  116,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "investor"
+              }
+            ]
+          }
+        },
+        {
+          "name": "asset",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "subscription",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  117,
+                  98,
+                  115,
+                  99,
+                  114,
+                  105,
+                  112,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "investor"
+              }
+            ]
+          }
+        },
+        {
+          "name": "payout_mint"
+        },
+        {
+          "name": "investor_payout",
+          "writable": true
+        },
+        {
+          "name": "raise_vault",
+          "writable": true
+        },
+        {
+          "name": "payout_token_program"
         },
         {
           "name": "system_program",
@@ -1894,6 +2297,19 @@
         190,
         2
       ]
+    },
+    {
+      "name": "Subscription",
+      "discriminator": [
+        64,
+        7,
+        26,
+        135,
+        102,
+        132,
+        98,
+        33
+      ]
     }
   ],
   "events": [
@@ -1950,6 +2366,19 @@
       ]
     },
     {
+      "name": "IssuanceApproved",
+      "discriminator": [
+        159,
+        212,
+        38,
+        237,
+        221,
+        127,
+        155,
+        67
+      ]
+    },
+    {
       "name": "IssuerSet",
       "discriminator": [
         96,
@@ -1960,6 +2389,19 @@
         91,
         185,
         43
+      ]
+    },
+    {
+      "name": "OfferingFinalized",
+      "discriminator": [
+        220,
+        89,
+        54,
+        192,
+        166,
+        30,
+        2,
+        36
       ]
     },
     {
@@ -2015,6 +2457,19 @@
       ]
     },
     {
+      "name": "RestrictionSet",
+      "discriminator": [
+        138,
+        119,
+        141,
+        84,
+        126,
+        253,
+        61,
+        74
+      ]
+    },
+    {
       "name": "Subscribed",
       "discriminator": [
         135,
@@ -2025,6 +2480,32 @@
         236,
         138,
         228
+      ]
+    },
+    {
+      "name": "SubscriptionSettled",
+      "discriminator": [
+        146,
+        48,
+        250,
+        127,
+        131,
+        180,
+        247,
+        174
+      ]
+    },
+    {
+      "name": "SupplyAttested",
+      "discriminator": [
+        246,
+        9,
+        154,
+        181,
+        35,
+        126,
+        234,
+        123
       ]
     },
     {
@@ -2121,6 +2602,41 @@
       "code": 6015,
       "name": "MathOverflow",
       "msg": "Math overflow"
+    },
+    {
+      "code": 6016,
+      "name": "NotInOfferingWindow",
+      "msg": "Outside the subscription period"
+    },
+    {
+      "code": 6017,
+      "name": "OfferingNotEnded",
+      "msg": "The subscription period has not ended yet"
+    },
+    {
+      "code": 6018,
+      "name": "WrongAssetStatus",
+      "msg": "The asset is not in the right stage for this action"
+    },
+    {
+      "code": 6019,
+      "name": "AlreadySettled",
+      "msg": "This subscription was already settled"
+    },
+    {
+      "code": 6020,
+      "name": "UnitsLocked",
+      "msg": "These units are under a disposal restriction"
+    },
+    {
+      "code": 6021,
+      "name": "SupplyMismatch",
+      "msg": "Token supply does not match the register"
+    },
+    {
+      "code": 6022,
+      "name": "MissingDocuments",
+      "msg": "No documents were filed"
     }
   ],
   "types": [
@@ -2183,32 +2699,111 @@
             "type": "pubkey"
           },
           {
+            "name": "docs",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "Document"
+                }
+              }
+            }
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "offering_start",
+            "type": "i64"
+          },
+          {
+            "name": "offering_end",
+            "type": "i64"
+          },
+          {
+            "name": "min_units",
+            "docs": [
+              "Below this many units requested, the issuance is cancelled."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "approved_at",
+            "type": "i64"
+          },
+          {
+            "name": "issued_at",
+            "type": "i64"
+          },
+          {
             "name": "unit_price",
             "type": "u64"
           },
           {
             "name": "total_units",
+            "docs": [
+              "Units the registrar approved for issuance (the total supply ceiling)."
+            ],
             "type": "u64"
           },
           {
             "name": "units_sold",
+            "docs": [
+              "Units actually issued."
+            ],
             "type": "u64"
           },
           {
             "name": "retail_cap_units",
+            "docs": [
+              "Per-investor limit for retail investors, on subscription and on holding."
+            ],
             "type": "u64"
           },
           {
-            "name": "offering_open",
-            "type": "bool"
+            "name": "units_requested",
+            "type": "u64"
+          },
+          {
+            "name": "subscriber_count",
+            "type": "u32"
+          },
+          {
+            "name": "alloc_num",
+            "docs": [
+              "Allocation ratio fixed at the close: allocated = requested * num / den."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "alloc_den",
+            "type": "u64"
+          },
+          {
+            "name": "escrow",
+            "docs": [
+              "Subscription money not yet allocated or refunded."
+            ],
+            "type": "u64"
           },
           {
             "name": "raised",
+            "docs": [
+              "Money for issued units, which the issuer may take."
+            ],
             "type": "u64"
           },
           {
             "name": "raise_withdrawn",
             "type": "u64"
+          },
+          {
+            "name": "supply_checked_at",
+            "type": "i64"
+          },
+          {
+            "name": "supply_checks",
+            "type": "u32"
           },
           {
             "name": "verifier",
@@ -2257,6 +2852,20 @@
           },
           {
             "name": "total_metric_verified",
+            "type": "u64"
+          },
+          {
+            "name": "co2_factor",
+            "docs": [
+              "Grams of CO2 avoided per 1,000 metric units (for example per kWh, or per tonne of fuel)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "total_co2_g",
+            "docs": [
+              "CO2 avoided by settled, verified performance, in grams."
+            ],
             "type": "u64"
           },
           {
@@ -2365,6 +2974,28 @@
             "type": "string"
           },
           {
+            "name": "docs",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "Document"
+                }
+              }
+            }
+          },
+          {
+            "name": "offering_start",
+            "type": "i64"
+          },
+          {
+            "name": "offering_end",
+            "type": "i64"
+          },
+          {
+            "name": "min_units",
+            "type": "u64"
+          },
+          {
             "name": "unit_price",
             "type": "u64"
           },
@@ -2404,6 +3035,34 @@
                   "name": "Split"
                 }
               }
+            }
+          },
+          {
+            "name": "co2_factor",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Document",
+      "docs": [
+        "A filed document: what it is and the hash of the file."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "kind",
+            "type": "u8"
+          },
+          {
+            "name": "hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
             }
           }
         ]
@@ -2479,6 +3138,30 @@
       }
     },
     {
+      "name": "IssuanceApproved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_units",
+            "type": "u64"
+          },
+          {
+            "name": "offering_start",
+            "type": "i64"
+          },
+          {
+            "name": "offering_end",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
       "name": "IssuerRecord",
       "type": {
         "kind": "struct",
@@ -2519,6 +3202,34 @@
       }
     },
     {
+      "name": "OfferingFinalized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "issued",
+            "type": "bool"
+          },
+          {
+            "name": "units_requested",
+            "type": "u64"
+          },
+          {
+            "name": "alloc_num",
+            "type": "u64"
+          },
+          {
+            "name": "alloc_den",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "Platform",
       "type": {
         "kind": "struct",
@@ -2529,6 +3240,13 @@
           },
           {
             "name": "kyc_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "registrar",
+            "docs": [
+              "Plays the registrar's part: reviews issuance and attests the total supply."
+            ],
             "type": "pubkey"
           },
           {
@@ -2557,6 +3275,13 @@
           },
           {
             "name": "units",
+            "type": "u64"
+          },
+          {
+            "name": "locked",
+            "docs": [
+              "Units under a disposal restriction (pledge, attachment). They cannot be transferred."
+            ],
             "type": "u64"
           },
           {
@@ -2782,6 +3507,35 @@
       }
     },
     {
+      "name": "RestrictionSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "investor",
+            "type": "pubkey"
+          },
+          {
+            "name": "locked_units",
+            "type": "u64"
+          },
+          {
+            "name": "reason_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "Split",
       "docs": [
         "A fixed share of each settled revenue that goes to a named party",
@@ -2862,6 +3616,101 @@
           {
             "name": "cost",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Subscription",
+      "docs": [
+        "One investor's subscription to one offering. Money waits in escrow until the close."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "investor",
+            "type": "pubkey"
+          },
+          {
+            "name": "requested",
+            "type": "u64"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          },
+          {
+            "name": "allocated",
+            "type": "u64"
+          },
+          {
+            "name": "refunded",
+            "type": "u64"
+          },
+          {
+            "name": "settled",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SubscriptionSettled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "investor",
+            "type": "pubkey"
+          },
+          {
+            "name": "requested",
+            "type": "u64"
+          },
+          {
+            "name": "allocated",
+            "type": "u64"
+          },
+          {
+            "name": "refund",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SupplyAttested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "supply",
+            "type": "u64"
+          },
+          {
+            "name": "total_units",
+            "type": "u64"
+          },
+          {
+            "name": "at",
+            "type": "i64"
           }
         ]
       }

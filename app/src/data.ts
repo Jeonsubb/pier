@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import { ReportStatus, pda } from "../../sdk";
+import { AssetStatus, ReportStatus, pda } from "../../sdk";
 import {
   SolarSite,
   dayBounds,
@@ -60,6 +60,8 @@ export type ReportView = {
   settledAt: number;
 };
 
+export type DocumentView = { kind: number; hash: string };
+
 export type AssetView = {
   key: PublicKey;
   id: number;
@@ -72,7 +74,26 @@ export type AssetView = {
   totalUnits: number;
   unitsSold: number;
   toleranceBps: number;
+  /** Subscriptions are being taken right now. */
   open: boolean;
+  status: number;
+  offeringStart: number;
+  offeringEnd: number;
+  minUnits: number;
+  approvedAt: number;
+  issuedAt: number;
+  unitsRequested: number;
+  subscriberCount: number;
+  allocNum: number;
+  allocDen: number;
+  escrow: number;
+  raised: number;
+  supplyCheckedAt: number;
+  supplyChecks: number;
+  docs: DocumentView[];
+  docUri: string;
+  co2Factor: number;
+  totalCo2G: number;
   reports: ReportView[];
   /** Investor payout over the settled history, scaled to one year, as a share of money invested. */
   annualYield: number | null;
@@ -116,6 +137,11 @@ function assetView(key: PublicKey, raw: any, reports: ReportView[]): AssetView {
     if (yieldDays >= 3) annualYield = ((paid / yieldDays) * 365) / (unitsSold * unitPrice);
   }
   const countOf = (status: number) => reports.filter((r) => r.status === status).length;
+  const now = Math.floor(Date.now() / 1000);
+  const status = raw.status as number;
+  const offeringStart = num(raw.offeringStart);
+  const offeringEnd = num(raw.offeringEnd);
+  const hex = (bytes: number[]) => bytes.map((b) => b.toString(16).padStart(2, "0")).join("");
   return {
     key,
     id: num(raw.id),
@@ -128,7 +154,25 @@ function assetView(key: PublicKey, raw: any, reports: ReportView[]): AssetView {
     totalUnits: num(raw.totalUnits),
     unitsSold,
     toleranceBps: raw.toleranceBps,
-    open: raw.offeringOpen,
+    open: status === AssetStatus.Offering && now >= offeringStart && now < offeringEnd,
+    status,
+    offeringStart,
+    offeringEnd,
+    minUnits: num(raw.minUnits),
+    approvedAt: num(raw.approvedAt),
+    issuedAt: num(raw.issuedAt),
+    unitsRequested: num(raw.unitsRequested),
+    subscriberCount: raw.subscriberCount,
+    allocNum: num(raw.allocNum),
+    allocDen: num(raw.allocDen),
+    escrow: num(raw.escrow),
+    raised: num(raw.raised),
+    supplyCheckedAt: num(raw.supplyCheckedAt),
+    supplyChecks: raw.supplyChecks,
+    docs: (raw.docs as any[]).map((d) => ({ kind: d.kind, hash: hex(d.hash) })),
+    docUri: raw.docUri,
+    co2Factor: num(raw.co2Factor),
+    totalCo2G: num(raw.totalCo2G),
     reports,
     annualYield,
     yieldDays,
@@ -156,9 +200,19 @@ export async function loadAsset(id: number): Promise<AssetView> {
   return assetView(key, raw, reports.map(reportView));
 }
 
+export type SubscriptionView = {
+  asset: AssetView;
+  requested: number;
+  paid: number;
+  allocated: number;
+  refunded: number;
+  settled: boolean;
+};
+
 export type Holding = {
   asset: AssetView;
   units: number;
+  locked: number;
   claimable: number;
   claimed: number;
 };
@@ -168,6 +222,9 @@ export type Portfolio = {
   record: any | null;
   balance: number;
   holdings: Holding[];
+  subscriptions: SubscriptionView[];
+  /** Subscription money waiting in escrow for a close. */
+  pendingSubscriptions: number;
   invested: number;
   claimable: number;
   claimed: number;
@@ -176,7 +233,7 @@ export type Portfolio = {
 export async function loadPortfolio(accountId: string, assets?: AssetView[]): Promise<Portfolio> {
   const wallet = walletOf(accountId);
   const list = assets ?? (await loadAssets());
-  const [record, balance, positions] = await Promise.all([
+  const [record, balance, positions, subscriptions] = await Promise.all([
     reader.fetchInvestor(wallet),
     wonBalance(wallet),
     Promise.all(
@@ -185,16 +242,40 @@ export async function loadPortfolio(accountId: string, assets?: AssetView[]): Pr
           reader.fetchPosition(asset.key, wallet),
           reader.claimable(asset.key, wallet),
         ]);
-        return { asset, units: num(position?.units), claimable: Number(claimable), claimed: num(position?.claimed) };
+        return {
+          asset,
+          units: num(position?.units),
+          locked: num(position?.locked),
+          claimable: Number(claimable),
+          claimed: num(position?.claimed),
+        };
+      }),
+    ),
+    Promise.all(
+      list.map(async (asset) => {
+        const s = await reader.fetchSubscription(asset.key, wallet);
+        return s
+          ? {
+              asset,
+              requested: num(s.requested),
+              paid: num(s.paid),
+              allocated: num(s.allocated),
+              refunded: num(s.refunded),
+              settled: Boolean(s.settled),
+            }
+          : null;
       }),
     ),
   ]);
+  const subs = subscriptions.filter(Boolean) as SubscriptionView[];
   const holdings = positions.filter((p) => p.units > 0 || p.claimable > 0 || p.claimed > 0);
   return {
     wallet,
     record,
     balance,
     holdings,
+    subscriptions: subs,
+    pendingSubscriptions: subs.filter((s) => !s.settled).reduce((t, s) => t + s.paid, 0),
     invested: holdings.reduce((s, h) => s + h.units * h.asset.unitPrice, 0),
     claimable: holdings.reduce((s, h) => s + h.claimable, 0),
     claimed: holdings.reduce((s, h) => s + h.claimed, 0),
@@ -224,7 +305,12 @@ const instructionNames: Record<string, string> = {
   SetIssuer: "발행인 자격 변경",
   SetInvestor: "투자자 자격 변경",
   CreateAsset: "자산 등록",
-  Subscribe: "청약",
+  Subscribe: "청약 접수",
+  ApproveIssuance: "발행 심사 승인",
+  FinalizeOffering: "청약 마감",
+  SettleSubscription: "배정·발행",
+  AttestSupply: "총량 대사",
+  SetRestriction: "처분제한 등록",
   CloseOffering: "모집 마감",
   WithdrawRaise: "모집금 인출",
   TransferUnits: "수익권 이전",
@@ -292,10 +378,15 @@ export async function loadActivity(assets: AssetView[], limit = 40): Promise<Act
     const settled = find("ReportSettled");
     const created = find("AssetCreated");
     const investorSet = find("InvestorSet");
+    const approved = find("IssuanceApproved");
+    const finalized = find("OfferingFinalized");
+    const allotted = find("SubscriptionSettled");
+    const attested = find("SupplyAttested");
+    const restricted = find("RestrictionSet");
 
     if (subscribed) {
       asset = subscribed.asset.toBase58();
-      text = `${nameOf(subscribed)} ${num(subscribed.units).toLocaleString("ko-KR")}좌 청약`;
+      text = `${nameOf(subscribed)} ${num(subscribed.units).toLocaleString("ko-KR")}좌 청약 접수`;
       parties = [subscribed.investor.toBase58()];
       amount = -num(subscribed.cost);
     } else if (claimed) {
@@ -324,6 +415,33 @@ export async function loadActivity(assets: AssetView[], limit = 40): Promise<Act
     } else if (created) {
       asset = created.asset.toBase58();
       text = `자산 등록: ${nameOf(created)}`;
+    } else if (approved) {
+      asset = approved.asset.toBase58();
+      text = `${nameOf(approved)} 발행 심사 승인, 청약 ${day(approved.offeringStart)} ~ ${day(approved.offeringEnd)}`;
+    } else if (finalized) {
+      asset = finalized.asset.toBase58();
+      const requested = num(finalized.unitsRequested).toLocaleString("ko-KR");
+      text = finalized.issued
+        ? `${nameOf(finalized)} 청약 마감: ${requested}좌 청약, ${num(finalized.allocDen) > num(finalized.allocNum) ? "안분배정" : "전량 배정"}`
+        : `${nameOf(finalized)} 청약 마감: 최소 모집 미달로 발행 취소`;
+    } else if (allotted) {
+      asset = allotted.asset.toBase58();
+      const got = num(allotted.allocated);
+      text = got > 0
+        ? `${nameOf(allotted)} ${got.toLocaleString("ko-KR")}좌 배정${num(allotted.refund) > 0 ? `, ${won(allotted.refund)} 환불` : ""}`
+        : `${nameOf(allotted)} 청약금 ${won(allotted.refund)} 환불`;
+      parties = [allotted.investor.toBase58()];
+      amount = num(allotted.refund) || undefined;
+    } else if (attested) {
+      asset = attested.asset.toBase58();
+      text = `${nameOf(attested)} 총량 대사: 토큰 ${num(attested.supply).toLocaleString("ko-KR")}좌 = 장부 발행 수량`;
+    } else if (restricted) {
+      asset = restricted.asset.toBase58();
+      const locked = num(restricted.lockedUnits);
+      text = locked > 0
+        ? `${nameOf(restricted)} ${nameOfWallet(restricted.investor)} ${locked.toLocaleString("ko-KR")}좌 처분제한 등록`
+        : `${nameOf(restricted)} ${nameOfWallet(restricted.investor)} 처분제한 해제`;
+      parties = [restricted.investor.toBase58()];
     } else if (investorSet) {
       const state = investorSet.status === 1 ? (investorSet.class === 1 ? "전문투자자 승인" : "일반투자자 승인") : "자격 해제";
       text = `${nameOfWallet(investorSet.wallet)} ${state}`;

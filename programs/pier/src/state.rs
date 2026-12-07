@@ -3,6 +3,7 @@ use anchor_lang::prelude::*;
 pub const PRECISION: u128 = 1_000_000_000_000;
 pub const BPS_DENOMINATOR: u64 = 10_000;
 pub const MAX_SPLITS: usize = 3;
+pub const MAX_DOCS: usize = 5;
 
 pub const SEED_PLATFORM: &[u8] = b"platform";
 pub const SEED_ISSUER: &[u8] = b"issuer";
@@ -13,6 +14,30 @@ pub const SEED_PAYOUT_VAULT: &[u8] = b"payout_vault";
 pub const SEED_RAISE_VAULT: &[u8] = b"raise_vault";
 pub const SEED_POSITION: &[u8] = b"position";
 pub const SEED_REPORT: &[u8] = b"report";
+pub const SEED_SUBSCRIPTION: &[u8] = b"subscription";
+
+/// Issuance lifecycle, following the token securities process:
+/// documents filed, issuance reviewed by the registrar, subscriptions taken
+/// during a fixed period, then allocated and issued, or cancelled and refunded.
+pub mod asset_status {
+    /// Registered with its documents, waiting for the registrar's review.
+    pub const DRAFT: u8 = 0;
+    /// Approved; subscriptions are taken during the offering period.
+    pub const OFFERING: u8 = 1;
+    /// Allocated and issued; performance is reported and paid out.
+    pub const ISSUED: u8 = 2;
+    /// The minimum was not reached; every subscription is refunded.
+    pub const CANCELLED: u8 = 3;
+}
+
+/// Kinds of filed documents. Only their hashes go on chain.
+pub mod doc_kind {
+    pub const REGISTRATION_STATEMENT: u8 = 0; // 증권신고서
+    pub const PROSPECTUS: u8 = 1; // 투자설명서
+    pub const DUE_DILIGENCE: u8 = 2; // 기초자산 실사·감정 보고서
+    pub const TRUST_AGREEMENT: u8 = 3; // 신탁계약서
+    pub const OPERATING_AGREEMENT: u8 = 4; // 리스·운영·절감 계약서
+}
 
 /// Investor KYC status.
 pub mod investor_status {
@@ -41,6 +66,8 @@ pub mod report_status {
 pub struct Platform {
     pub admin: Pubkey,
     pub kyc_authority: Pubkey,
+    /// Plays the registrar's part: reviews issuance and attests the total supply.
+    pub registrar: Pubkey,
     pub asset_count: u64,
     pub bump: u8,
 }
@@ -74,6 +101,13 @@ pub struct Split {
     pub role: u8,
 }
 
+/// A filed document: what it is and the hash of the file.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, InitSpace)]
+pub struct Document {
+    pub kind: u8,
+    pub hash: [u8; 32],
+}
+
 #[account]
 #[derive(InitSpace)]
 pub struct Asset {
@@ -95,13 +129,36 @@ pub struct Asset {
     pub payout_vault: Pubkey,
     pub raise_vault: Pubkey,
 
+    #[max_len(MAX_DOCS)]
+    pub docs: Vec<Document>,
+
+    pub status: u8,
+    pub offering_start: i64,
+    pub offering_end: i64,
+    /// Below this many units requested, the issuance is cancelled.
+    pub min_units: u64,
+    pub approved_at: i64,
+    pub issued_at: i64,
+
     pub unit_price: u64,
+    /// Units the registrar approved for issuance (the total supply ceiling).
     pub total_units: u64,
+    /// Units actually issued.
     pub units_sold: u64,
+    /// Per-investor limit for retail investors, on subscription and on holding.
     pub retail_cap_units: u64,
-    pub offering_open: bool,
+    pub units_requested: u64,
+    pub subscriber_count: u32,
+    /// Allocation ratio fixed at the close: allocated = requested * num / den.
+    pub alloc_num: u64,
+    pub alloc_den: u64,
+    /// Subscription money not yet allocated or refunded.
+    pub escrow: u64,
+    /// Money for issued units, which the issuer may take.
     pub raised: u64,
     pub raise_withdrawn: u64,
+    pub supply_checked_at: i64,
+    pub supply_checks: u32,
 
     pub verifier: Pubkey,
     pub reporter: Pubkey,
@@ -117,6 +174,10 @@ pub struct Asset {
     /// End of the latest reported period. A new report must start at or after it.
     pub last_period_end: i64,
     pub total_metric_verified: u64,
+    /// Grams of CO2 avoided per 1,000 metric units (for example per kWh, or per tonne of fuel).
+    pub co2_factor: u64,
+    /// CO2 avoided by settled, verified performance, in grams.
+    pub total_co2_g: u64,
     pub total_revenue_settled: u64,
     pub total_to_investors: u64,
 
@@ -131,9 +192,25 @@ pub struct Position {
     pub asset: Pubkey,
     pub investor: Pubkey,
     pub units: u64,
+    /// Units under a disposal restriction (pledge, attachment). They cannot be transferred.
+    pub locked: u64,
     pub reward_debt: u128,
     pub pending: u64,
     pub claimed: u64,
+    pub bump: u8,
+}
+
+/// One investor's subscription to one offering. Money waits in escrow until the close.
+#[account]
+#[derive(InitSpace)]
+pub struct Subscription {
+    pub asset: Pubkey,
+    pub investor: Pubkey,
+    pub requested: u64,
+    pub paid: u64,
+    pub allocated: u64,
+    pub refunded: u64,
+    pub settled: bool,
     pub bump: u8,
 }
 

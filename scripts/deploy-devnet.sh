@@ -25,7 +25,7 @@ if [ "${1:-}" != "--seed" ]; then
   # Room for a slightly larger build later without extending the account.
   solana program deploy target/deploy/pier.so \
     --program-id target/deploy/pier-keypair.json \
-    --max-len 620000 \
+    --max-len 700000 \
     --keypair "$FUNDER" -u "$RPC_URL" \
     --with-compute-unit-price 10000 --use-rpc
   solana program show "$PROGRAM_ID" -u "$RPC_URL"

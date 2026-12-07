@@ -68,6 +68,7 @@ export function nameOfWallet(wallet: PublicKey | string): string {
     verifier: "검증기관",
     admin: "플랫폼 운영자",
     kyc: "자격 확인 기관",
+    registrar: "전자등록기관",
     shipOwner: "선주",
     charterer: "용선자",
   };

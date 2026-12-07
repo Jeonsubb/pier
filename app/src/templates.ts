@@ -1,4 +1,4 @@
-import { AssetType, MetricUnit } from "../../sdk";
+import { AssetType, DocKind, MetricUnit } from "../../sdk";
 
 /** Starting points for registering an asset. Only the verification source differs by type. */
 export const templates = [
@@ -12,6 +12,8 @@ export const templates = [
     toleranceBps: 1_000,
     investorShareBps: 8_000,
     splits: [{ key: "issuer", role: 0, bps: 2_000 }],
+    co2Factor: 459,
+    docs: [DocKind.RegistrationStatement, DocKind.Prospectus, DocKind.DueDiligence, DocKind.TrustAgreement],
   },
   {
     label: "선박 절감 장치",
@@ -26,5 +28,7 @@ export const templates = [
       { key: "charterer", role: 2, bps: 2_500 },
       { key: "shipOwner", role: 1, bps: 1_500 },
     ],
+    co2Factor: 3_114_000,
+    docs: [DocKind.RegistrationStatement, DocKind.Prospectus, DocKind.DueDiligence, DocKind.OperatingAgreement],
   },
 ];
