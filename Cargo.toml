@@ -8,6 +8,8 @@ resolver = "2"
 edition = "2021"
 
 [profile.release]
+# Size first: a smaller program costs less SOL to deploy.
+opt-level = "s"
 overflow-checks = true
 lto = "fat"
 codegen-units = 1

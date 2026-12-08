@@ -5,7 +5,7 @@
 #   ./scripts/deploy-devnet.sh --seed     seed only
 #
 # Needs a funded devnet key: FUNDER, default ~/.config/solana/id.json.
-# About 1.6 SOL stays locked in the program, about 1.9 SOL goes to demo wallets.
+# About 2 SOL stays locked in the program, about 1.9 SOL goes to demo wallets.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -25,7 +25,7 @@ if [ "${1:-}" != "--seed" ]; then
   # Room for a slightly larger build later without extending the account.
   solana program deploy target/deploy/pier.so \
     --program-id target/deploy/pier-keypair.json \
-    --max-len 700000 \
+    --max-len 780000 \
     --keypair "$FUNDER" -u "$RPC_URL" \
     --with-compute-unit-price 10000 --use-rpc
   solana program show "$PROGRAM_ID" -u "$RPC_URL"
