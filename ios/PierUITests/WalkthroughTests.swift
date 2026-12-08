@@ -93,9 +93,16 @@ final class WalkthroughTests: XCTestCase {
 
     /// Opens a product from a list on the current screen: an offer card or a product row.
     private func openAsset(_ id: Int) {
-        let offer = app.buttons["offer-card-\(id)"]
-        let row = app.buttons["asset-row-\(id)"]
-        let target = offer.waitForExistence(timeout: 20) ? offer : row
+        let candidates = [app.buttons["offer-card-\(id)"], app.buttons["asset-row-\(id)"], app.buttons["product-row-\(id)"]]
+        let deadline = Date().addingTimeInterval(20)
+        var target = candidates[0]
+        search: while Date() < deadline {
+            for candidate in candidates where candidate.exists {
+                target = candidate
+                break search
+            }
+            pause(0.5)
+        }
         tapRevealed(target, "상품 \(id)")
         XCTAssertTrue(app.buttons["order-open"].waitForExistence(timeout: 15), "상품 화면이 뜨지 않음")
         pause(1)
@@ -200,6 +207,12 @@ final class WalkthroughTests: XCTestCase {
         tap(app.buttons["detail-tab-배당"], "배당 탭")
         pause(0.8)
         shot("product-payouts")
+        tap(app.buttons["detail-tab-매매"], "매매 탭")
+        pause(0.8)
+        shot("product-market")
+        app.swipeUp()
+        pause(0.8)
+        shot("product-market-lower")
         tap(app.buttons["detail-tab-검증"], "검증 탭")
         pause(0.8)
         shot("product-verification")
@@ -210,6 +223,15 @@ final class WalkthroughTests: XCTestCase {
 
         openTab("상품")
         shot("products")
+        // A product that reached maturity: paid out and retired.
+        openAsset(4)
+        shot("redeemed")
+        tap(app.buttons["detail-tab-정보"], "정보 탭")
+        pause(0.8)
+        app.swipeUp()
+        pause(0.8)
+        shot("redeemed-timeline")
+        goBack()
         openTab("내 자산")
         shot("my")
         app.swipeUp()
@@ -244,6 +266,49 @@ final class WalkthroughTests: XCTestCase {
         pause(0.8)
         shot("my-subscriptions")
 
+        // Buy from the cheapest sell order: payment and units move in one transaction.
+        openTab("홈")
+        openAsset(0)
+        tap(app.buttons["detail-tab-매매"], "매매 탭")
+        pause(1)
+        shot("market")
+        tap(app.buttons["order-open"], "매수")
+        XCTAssertTrue(app.buttons["order-next"].waitForExistence(timeout: 10), "매수 화면이 뜨지 않음")
+        for digit in ["1", "0", "0"] { tap(app.buttons["key-\(digit)"], digit) }
+        pause(0.6)
+        if !app.buttons["order-next"].isEnabled {
+            // Another run may have used up this listing or the retail limit; buy 10 instead.
+            tap(app.buttons["key-delete"], "지우기")
+        }
+        shot("buy-quantity")
+        tap(app.buttons["order-next"], "다음")
+        XCTAssertTrue(app.buttons["order-confirm"].waitForExistence(timeout: 10))
+        pause(0.6)
+        shot("buy-confirm")
+        tap(app.buttons["order-confirm"], "매수 확인")
+        XCTAssertTrue(text(containing: "매수가 체결됐어요").waitForExistence(timeout: 40), "체결 화면이 뜨지 않음")
+        pause(1)
+        shot("buy-done")
+        tap(app.buttons["order-done"], "확인")
+        pause(1.2)
+
+        // Post a sell order, see it in the book, then cancel it.
+        tap(app.buttons["trade-sell"], "매도")
+        XCTAssertTrue(app.buttons["sell-submit"].waitForExistence(timeout: 10), "매도 화면이 뜨지 않음")
+        tap(app.buttons["sell-price-plus"], "가격 올리기")
+        tap(app.buttons["sell-price-plus"], "가격 올리기")
+        for digit in ["5", "0"] { tap(app.buttons["key-\(digit)"], digit) }
+        pause(0.6)
+        shot("sell")
+        tap(app.buttons["sell-submit"], "매도 주문")
+        expectBanner("매도 주문했습니다", shotName: "sell-listed")
+        reveal(app.buttons["cancel-listing"], "주문 취소")
+        pause(0.6)
+        shot("market-mine")
+        app.buttons["cancel-listing"].tap()
+        expectBanner("매도 주문을 취소했습니다", shotName: "sell-cancelled")
+        goBack()
+
         // Operations on a product paying out: check, settle, catch an inflated report.
         openConsole()
         shot("console")
@@ -263,6 +328,9 @@ final class WalkthroughTests: XCTestCase {
         expectBanner("고쳐 승인했습니다", shotName: "console-corrected")
         tapRevealed(app.buttons["총량 대사"].firstMatch, "총량 대사")
         expectBanner("일치함을 기록했습니다", shotName: "console-attested")
+        // A figure changed after the meter signed it never gets on chain.
+        tapRevealed(app.buttons["console-tamper"], "값 바꿔 제출")
+        expectBanner("서명한 값과 달라", shotName: "console-tampered")
 
         // A new issuance from filing to allocation, with a three-minute subscription period.
         tapRevealed(app.buttons["console-new-asset"], "새 상품 등록")
@@ -353,6 +421,22 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(text(containing: "청약이 거부됐어요").waitForExistence(timeout: 40), "거부 화면이 뜨지 않음")
         pause(1)
         shot("refused")
+        tap(app.buttons["order-done"], "닫기")
+        pause(1)
+        goBack()
+
+        // Buying from a holder is refused the same way.
+        openTab("홈")
+        openAsset(0)
+        tap(app.buttons["order-open"], "매수")
+        XCTAssertTrue(app.buttons["order-next"].waitForExistence(timeout: 10))
+        tap(app.buttons["+10좌"], "+10좌")
+        pause(0.6)
+        tap(app.buttons["order-next"], "다음")
+        tap(app.buttons["order-confirm"], "매수 확인")
+        XCTAssertTrue(text(containing: "매수가 거부됐어요").waitForExistence(timeout: 40), "매수 거부 화면이 뜨지 않음")
+        pause(1)
+        shot("buy-refused")
         tap(app.buttons["order-done"], "닫기")
         pause(1)
         goBack()

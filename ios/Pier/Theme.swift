@@ -43,6 +43,7 @@ enum Palette {
     /// Korean market convention: gains in red, losses in blue.
     static let up = Color(light: 0xF04452, dark: 0xF4606D)
     static let down = Color(light: 0x3182F6, dark: 0x5B9BFF)
+    static let downSoft = Color(light: 0xE8F1FE, dark: 0x16263D)
 
     static let warn = Color(light: 0xDB8600, dark: 0xFFB84D)
     static let warnSoft = Color(light: 0xFFF2D9, dark: 0x3A2D12)

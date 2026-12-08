@@ -90,6 +90,7 @@ struct StageChip: View {
         case .closing: return .warn
         case .operating: return .good
         case .cancelled: return .bad
+        case .redeemed: return .neutral
         }
     }
 }
@@ -321,6 +322,11 @@ enum ActivityStyle {
         case "ForceTransfer": return ("exclamationmark.arrow.circlepath", Palette.warn, Palette.warnSoft)
         case "SetInvestor": return ("person.crop.circle.badge.checkmark", Palette.sub, Palette.sunken)
         case "CreateAsset": return ("building.2.fill", Palette.brand, Palette.brandSoft)
+        case "ListUnits": return ("tag.fill", Palette.down, Palette.downSoft)
+        case "CancelListing": return ("tag.slash.fill", Palette.sub, Palette.sunken)
+        case "BuyListing": return ("arrow.left.arrow.right.circle.fill", Palette.up, Palette.badSoft)
+        case "RedeemAsset": return ("flag.checkered.circle.fill", Palette.brand, Palette.brandSoft)
+        case "RetireUnits": return ("flame.fill", Palette.sub, Palette.sunken)
         default: return ("circle.fill", Palette.dim, Palette.sunken)
         }
     }

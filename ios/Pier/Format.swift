@@ -96,6 +96,15 @@ enum Fmt {
         return f.string(from: Date(timeIntervalSince1970: TimeInterval(unix)))
     }
 
+    /// A date with the year, for dates far off: "2046. 12. 8."
+    static func fullDay(_ unix: Int) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ko_KR")
+        f.timeZone = seoul
+        f.dateFormat = "yyyy. M. d."
+        return f.string(from: Date(timeIntervalSince1970: TimeInterval(unix)))
+    }
+
     /// One calendar day shows as a date; anything else as a range.
     static func period(_ start: Int, _ end: Int) -> String {
         end - start == 86_400 ? day(start) : "\(day(start)) ~ \(day(end))"
@@ -186,7 +195,16 @@ enum Fmt {
         case .closing: return "마감·배정 대기"
         case .operating: return "운용 중"
         case .cancelled: return "발행 취소"
+        case .redeemed: return "상환 완료"
         }
+    }
+
+    /// Price per unit against the issue price: "+3.0%" (red) or "-2.0%" (blue).
+    static func change(_ price: Int, from base: Int) -> String {
+        guard base > 0 else { return "" }
+        let ratio = Double(price - base) / Double(base)
+        if abs(ratio) < 0.0005 { return "0.0%" }
+        return (ratio > 0 ? "+" : "") + pct(ratio)
     }
 
     static func status(_ status: Int) -> String {

@@ -19,6 +19,7 @@
 		B21B0787F5F48A4F30DA710F /* OrderFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 834F92F6D03282B53E4FEF2C /* OrderFlow.swift */; };
 		B8C559251D483A2FEEFB9258 /* NewsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 075023B4A67429E949AEAAB6 /* NewsView.swift */; };
 		BE4164D2798A91F123A250FF /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7CFDFFBB71D469222BFF711 /* Format.swift */; };
+		CADD04D9A1EF31C8D423FC17 /* TradeFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91CEA3FA6DBD0559E5E8D3CE /* TradeFlow.swift */; };
 		CFB3B5A7FAFCD31EB622E948 /* ConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 683697662BA6342E89857345 /* ConsoleView.swift */; };
 		DA84228054103A1688A0B83F /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD3D880CA57179837FB2853F /* Theme.swift */; };
 		E789A334B71978BA52F0B052 /* MyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE945D44822DE62F30B32A52 /* MyView.swift */; };
@@ -42,6 +43,7 @@
 		80F3FF77B9998E14CA6335DE /* PierApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PierApp.swift; sourceTree = "<group>"; };
 		834F92F6D03282B53E4FEF2C /* OrderFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderFlow.swift; sourceTree = "<group>"; };
 		839DDE79EDD1C87903227E1E /* MoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreView.swift; sourceTree = "<group>"; };
+		91CEA3FA6DBD0559E5E8D3CE /* TradeFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TradeFlow.swift; sourceTree = "<group>"; };
 		A7CFDFFBB71D469222BFF711 /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
 		AD3D880CA57179837FB2853F /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		B25ACBF42D017E90D09FD627 /* Pier.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Pier.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -101,6 +103,7 @@
 				E235B60865AA5249490B6598 /* ProductsView.swift */,
 				D64B7695FA4E0FACCA386BF1 /* Store.swift */,
 				AD3D880CA57179837FB2853F /* Theme.swift */,
+				91CEA3FA6DBD0559E5E8D3CE /* TradeFlow.swift */,
 			);
 			path = Pier;
 			sourceTree = "<group>";
@@ -219,6 +222,7 @@
 				5DD16A01B8FFB98689ADBD9D /* ProductsView.swift in Sources */,
 				29CA6640EF41C7C3988B25DB /* Store.swift in Sources */,
 				DA84228054103A1688A0B83F /* Theme.swift in Sources */,
+				CADD04D9A1EF31C8D423FC17 /* TradeFlow.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

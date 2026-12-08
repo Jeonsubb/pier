@@ -9,6 +9,7 @@ struct MyView: View {
         case all = "전체"
         case subscribe = "청약"
         case dividend = "배당"
+        case trade = "매매"
         case transfer = "이전"
         var id: String { rawValue }
 
@@ -16,7 +17,8 @@ struct MyView: View {
             switch self {
             case .all: return true
             case .subscribe: return item.kind == "Subscribe" || item.kind == "SettleSubscription"
-            case .dividend: return item.kind == "Claim"
+            case .dividend: return item.kind == "Claim" || item.kind == "RedeemAsset"
+            case .trade: return item.kind == "BuyListing" || item.kind == "ListUnits" || item.kind == "CancelListing"
             case .transfer: return item.kind == "TransferUnits" || item.kind == "ForceTransfer"
             }
         }
@@ -161,6 +163,42 @@ struct MyView: View {
                         if let asset = store.asset(holding.assetId) {
                             HoldingCard(asset: asset, holding: holding)
                         }
+                    }
+
+                    let myOrders = state.assets.compactMap { asset in
+                        asset.listings.first { $0.seller == state.account.wallet }.map { (asset, $0) }
+                    }
+                    if !myOrders.isEmpty {
+                        SectionHeader(title: "내 매도 주문")
+                        Card(padding: 16) {
+                            ForEach(myOrders, id: \.0.id) { asset, listing in
+                                HStack(spacing: 12) {
+                                    Thumb(asset: asset, size: 40)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(asset.name)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(Palette.ink)
+                                            .lineLimit(1)
+                                        Text("\(Fmt.units(listing.units)) · 1좌 \(Fmt.won(listing.price)) (\(Fmt.change(listing.price, from: asset.unitPrice)))")
+                                            .font(.system(size: 13))
+                                            .monospacedDigit()
+                                            .foregroundStyle(Palette.dim)
+                                    }
+                                    Spacer(minLength: 8)
+                                    AsyncButton {
+                                        await store.act("cancel-listing", ["assetId": asset.id])
+                                    } label: {
+                                        Text("취소")
+                                    }
+                                    .buttonStyle(PillButtonStyle(kind: .soft))
+                                    .accessibilityIdentifier("my-cancel-listing-\(asset.id)")
+                                }
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 8)
+                            }
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("my-orders")
                     }
 
                     if !p.subscriptions.isEmpty {
@@ -308,6 +346,23 @@ private struct HoldingCard: View {
                 .background(Palette.warnSoft, in: .rect(cornerRadius: 10))
                 .padding(.top, 4)
                 .accessibilityIdentifier("locked-\(asset.id)")
+            }
+            if holding.listed > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "tag.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("매도 주문 \(Fmt.units(holding.listed))")
+                    Text("· 팔리거나 취소할 때까지 묶여 있어요")
+                        .foregroundStyle(Palette.dim)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.down)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.downSoft, in: .rect(cornerRadius: 10))
+                .padding(.top, 4)
+                .accessibilityIdentifier("listed-\(asset.id)")
             }
             HStack(spacing: 8) {
                 StatTile(label: "배당수익률", value: Fmt.yield(asset), valueColor: asset.annualYield == nil ? Palette.dim : Palette.up)

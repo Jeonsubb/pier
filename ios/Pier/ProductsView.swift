@@ -33,7 +33,7 @@ struct ProductsView: View {
             case .operating: return 1
             case .closing: return 2
             case .upcoming, .review: return 3
-            case .cancelled: return 4
+            case .cancelled, .redeemed: return 4
             }
         }
         if rank(a) != rank(b) { return rank(a) < rank(b) }
@@ -179,6 +179,11 @@ private struct ProductRow: View {
         case .cancelled:
             Text("최소 모집 미달로 발행 취소 · 청약금 전액 환불")
                 .font(Typo.caption)
+                .foregroundStyle(Palette.sub)
+        case .redeemed:
+            Text("만기 상환 \(Fmt.won(asset.redemptionAmount)) · 수익권 \(Fmt.units(asset.unitsRetired)) 소각")
+                .font(Typo.caption)
+                .monospacedDigit()
                 .foregroundStyle(Palette.sub)
         }
     }

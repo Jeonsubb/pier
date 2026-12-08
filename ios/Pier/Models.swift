@@ -98,17 +98,21 @@ struct Holding: Codable, Identifiable, Hashable {
     var units: Int
     /// Units under a disposal restriction (pledge, attachment). They cannot be transferred.
     var locked: Int
+    /// Units offered in a sell order. They stay put until sold or the order is cancelled.
+    var listed: Int
     var claimable: Int
     var claimed: Int
     var id: Int { assetId }
     var earned: Int { claimed + claimable }
-    var transferable: Int { max(0, units - locked) }
+    /// Units free to move: not restricted and not offered for sale.
+    var transferable: Int { max(0, units - locked - listed) }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         assetId = try c.decode(Int.self, forKey: .assetId)
         units = c.lenient(.units, 0)
         locked = c.lenient(.locked, 0)
+        listed = c.lenient(.listed, 0)
         claimable = c.lenient(.claimable, 0)
         claimed = c.lenient(.claimed, 0)
     }
@@ -162,6 +166,8 @@ enum AssetStage: Hashable {
     case operating
     /// Below the minimum at the close; every subscription is refunded.
     case cancelled
+    /// Matured: the final amount was paid out and the units are retired.
+    case redeemed
 }
 
 enum AssetStatus {
@@ -169,6 +175,38 @@ enum AssetStatus {
     static let offering = 1
     static let issued = 2
     static let cancelled = 3
+    static let redeemed = 4
+}
+
+/// A holder's offer to sell units at a fixed price per unit.
+struct Listing: Codable, Identifiable, Hashable {
+    var seller: String
+    var sellerLabel: String
+    var units: Int
+    var price: Int
+    var updatedAt: Int
+    var id: String { seller }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        seller = c.lenient(.seller, "")
+        sellerLabel = c.lenient(.sellerLabel, "")
+        units = c.lenient(.units, 0)
+        price = c.lenient(.price, 0)
+        updatedAt = c.lenient(.updatedAt, 0)
+    }
+}
+
+/// One verifier's independent reference value for a report.
+struct Attestation: Codable, Hashable {
+    var verifier: String
+    var reference: Int
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        verifier = c.lenient(.verifier, "")
+        reference = c.lenient(.reference, 0)
+    }
 }
 
 struct Asset: Codable, Identifiable, Hashable {
@@ -215,6 +253,17 @@ struct Asset: Codable, Identifiable, Hashable {
     var totalMetricVerified: Int
     var issuer: String
     var verifier: String
+    /// Independent verifiers; `quorum` of them must attest each report.
+    var verifiers: [String]
+    var quorum: Int
+    /// Device key of the asset's meter. Every report carries its signature.
+    var meter: String
+    var maturityAt: Int
+    var redeemedAt: Int
+    var redemptionAmount: Int
+    var unitsRetired: Int
+    /// Open sell orders, cheapest first.
+    var listings: [Listing]
     var unitMint: String
     var docHash: String
     var explorer: String
@@ -263,6 +312,14 @@ struct Asset: Codable, Identifiable, Hashable {
         totalMetricVerified = c.lenient(.totalMetricVerified, 0)
         issuer = c.lenient(.issuer, "")
         verifier = c.lenient(.verifier, "")
+        verifiers = c.lenient(.verifiers, [])
+        quorum = c.lenient(.quorum, 1)
+        meter = c.lenient(.meter, "")
+        maturityAt = c.lenient(.maturityAt, 0)
+        redeemedAt = c.lenient(.redeemedAt, 0)
+        redemptionAmount = c.lenient(.redemptionAmount, 0)
+        unitsRetired = c.lenient(.unitsRetired, 0)
+        listings = c.lenient(.listings, [])
         unitMint = c.lenient(.unitMint, "")
         docHash = c.lenient(.docHash, "")
         explorer = c.lenient(.explorer, "")
@@ -278,6 +335,7 @@ struct Asset: Codable, Identifiable, Hashable {
             if offeringStart > 0 && now < offeringStart { return .upcoming }
             return .offering
         case AssetStatus.cancelled: return .cancelled
+        case AssetStatus.redeemed: return .redeemed
         default: return .operating
         }
     }
@@ -285,6 +343,16 @@ struct Asset: Codable, Identifiable, Hashable {
     /// Subscriptions are being taken right now (judged on this device's clock).
     var isOffering: Bool { stage == .offering }
     var isOperating: Bool { stage == .operating }
+    /// Units were issued: operating now, or already redeemed.
+    var isIssued: Bool { stage == .operating || stage == .redeemed }
+    var isRedeemed: Bool { stage == .redeemed }
+    /// Units still in existence after retirement.
+    var outstanding: Int { max(0, unitsSold - unitsRetired) }
+    /// Who verifies, and how many must agree: "검증기관 A, B, C · 2곳 이상".
+    var verifierText: String {
+        verifiers.isEmpty ? verifier : "\(verifiers.joined(separator: ", ")) · \(quorum)곳 이상 확인"
+    }
+    var shortMeter: String { meter.count > 10 ? "\(meter.prefix(4))…\(meter.suffix(4))" : meter }
 
     /// Units issued against the total approved for issuance.
     var soldRatio: Double { totalUnits > 0 ? Double(unitsSold) / Double(totalUnits) : 0 }
@@ -295,7 +363,7 @@ struct Asset: Codable, Identifiable, Hashable {
     var allocationRatio: Double? { allocDen > 0 ? Double(allocNum) / Double(allocDen) : nil }
     var settledReports: [Report] { reports.filter { $0.status == ReportStatus.settled } }
     var pendingCount: Int { waiting.submitted + waiting.verified + waiting.flagged }
-    var supplyMatches: Bool { (mintSupply ?? -1) == unitsSold }
+    var supplyMatches: Bool { (mintSupply ?? -1) == outstanding }
 
     /// Units a subscriber would get for `requested` if the offering closed now.
     func allocation(for requested: Int) -> Int {
@@ -344,7 +412,33 @@ struct Report: Codable, Identifiable, Hashable {
     var verifiedAt: Int
     var settledAt: Int
     var explorer: String
+    /// Verifiers who attested so far, with their reference values.
+    var attestations: [Attestation]
+    /// The meter's signature over this report was checked when it was submitted.
+    var meterSigned: Bool
     var id: Int { index }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = try c.decode(Int.self, forKey: .index)
+        address = c.lenient(.address, "")
+        start = c.lenient(.start, 0)
+        end = c.lenient(.end, 0)
+        metric = c.lenient(.metric, 0)
+        reference = c.lenient(.reference, 0)
+        deviationBps = c.lenient(.deviationBps, 0)
+        revenue = c.lenient(.revenue, 0)
+        investorAmount = c.lenient(.investorAmount, 0)
+        status = c.lenient(.status, 0)
+        dataUri = c.lenient(.dataUri, "")
+        evidenceUri = c.lenient(.evidenceUri, "")
+        submittedAt = c.lenient(.submittedAt, 0)
+        verifiedAt = c.lenient(.verifiedAt, 0)
+        settledAt = c.lenient(.settledAt, 0)
+        explorer = c.lenient(.explorer, "")
+        attestations = c.lenient(.attestations, [])
+        meterSigned = c.lenient(.meterSigned, false)
+    }
 }
 
 enum ReportStatus {

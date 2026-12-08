@@ -77,6 +77,7 @@ private struct PipelineCard: View {
         case .offering: return "청약 마감 \(Fmt.deadline(asset.offeringEnd))"
         case .closing: return "청약 기간 종료 · 배정 대기"
         case .cancelled: return "최소 모집 미달 · 청약금 전액 환불"
+        case .redeemed: return "만기 상환 완료 · 수익권 \(Fmt.units(asset.unitsRetired)) 소각"
         }
     }
 
