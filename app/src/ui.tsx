@@ -1,9 +1,9 @@
 // Shared pieces, ported from the iPhone app (ios/Pier/Theme.swift and Components.swift).
-import { CSSProperties, ReactNode, useEffect, useRef, useState } from "react";
+import { CSSProperties, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { clock, statusLabel, won, pct } from "./format";
+import { clock, count, demandText, statusLabel, untilText, won, pct } from "./format";
 import { Icon, IconName } from "./icons";
-import { Activity, Asset, Report, Status, photoOf } from "./model";
+import { Activity, Asset, Report, Stage, Status, minRatio, nowSec, photoOf, requestRatio, stageOf } from "./model";
 import { back, useStore } from "./store";
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(" ");
@@ -179,6 +179,89 @@ export function Popover({
   );
 }
 
+// ----- time -----
+
+// One shared ticker for every countdown on screen.
+let tick = nowSec();
+const listeners = new Set<() => void>();
+let timer: ReturnType<typeof setInterval> | undefined;
+function subscribeTick(listener: () => void) {
+  listeners.add(listener);
+  if (!timer) {
+    timer = setInterval(() => {
+      tick = nowSec();
+      listeners.forEach((l) => l());
+    }, 1000);
+  }
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0 && timer) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
+}
+/** Current unix time in seconds, updated every second while something shows it. */
+export const useNow = () => useSyncExternalStore(subscribeTick, () => tick);
+
+// ----- issuance stage -----
+
+/** Words and tone of an asset's stage, with the time left while subscriptions are open. */
+export function stageText(asset: Asset, now: number): { text: string; tone: Tone; stage: Stage } {
+  const stage = stageOf(asset, now);
+  switch (stage) {
+    case "draft":
+      return { text: "심사 대기", tone: "neutral", stage };
+    case "upcoming":
+      return { text: `청약 예정 · ${untilText(asset.offeringStart, now).replace("남음", "후")}`, tone: "neutral", stage };
+    case "offering":
+      return { text: `청약 중 · ${untilText(asset.offeringEnd, now)}`, tone: "brand", stage };
+    case "closing":
+      return { text: "마감·배정 대기", tone: "warn", stage };
+    case "issued":
+      return { text: "운용 중", tone: "good", stage };
+    default:
+      return { text: "발행 취소", tone: "bad", stage };
+  }
+}
+
+export function StageChip({ asset }: { asset: Asset }) {
+  const now = useNow();
+  const { text, tone } = stageText(asset, now);
+  return <Chip text={text} tone={tone} />;
+}
+
+/**
+ * How much of an offering has been asked for. The bar fills up to the offered
+ * amount; a tick marks the minimum below which the issuance is cancelled.
+ */
+export function DemandBar({ asset, height = 6, labels = false }: { asset: Asset; height?: number; labels?: boolean }) {
+  const ratio = requestRatio(asset);
+  const min = minRatio(asset);
+  const reached = asset.unitsRequested >= asset.minUnits;
+  return (
+    <div className="demand">
+      <div className="demand-track" style={{ height }}>
+        <div
+          className={cx("demand-fill", ratio > 1 && "over")}
+          style={{ width: ratio > 0 ? `max(${height}px, ${Math.min(1, ratio) * 100}%)` : 0 }}
+        />
+        <i className={cx("demand-min", reached && "reached")} style={{ left: `${min * 100}%` }} />
+      </div>
+      {labels && (
+        <div className="demand-labels caption dim num">
+          <span style={{ left: `${min * 100}%` }}>최소 {count(asset.minUnits)}좌</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const demandLabel = (asset: Asset) =>
+  asset.unitsRequested > asset.totalUnits
+    ? `경쟁률 ${demandText(asset.unitsRequested, asset.totalUnits)}`
+    : `청약률 ${demandText(asset.unitsRequested, asset.totalUnits)}`;
+
 // ----- small pieces -----
 
 export type Tone = "neutral" | "brand" | "good" | "warn" | "bad";
@@ -339,6 +422,16 @@ function activityStyle(item: Activity): [IconName, string] {
       return ["won", "up"];
     case "Subscribe":
       return ["plus", "brand"];
+    case "ApproveIssuance":
+      return ["stamp", "brand"];
+    case "FinalizeOffering":
+      return item.text.includes("취소") ? ["xseal", "bad"] : ["calendarCheck", "brand"];
+    case "SettleSubscription":
+      return item.text.includes("좌 배정") ? ["checkCircle", "good"] : ["won", "neutral"];
+    case "AttestSupply":
+      return ["layers", "neutral"];
+    case "SetRestriction":
+      return ["lock", "warn"];
     case "TransferUnits":
       return ["transfer", "neutral"];
     case "ForceTransfer":

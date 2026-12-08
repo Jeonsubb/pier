@@ -81,10 +81,12 @@ function PhoneApp() {
 function IntroPanel() {
   const { state, switchAccount } = useStore();
   const programId = state?.programId ?? config.programId;
+  const firstOffer = state?.assets.find((a) => a.open);
   const tour: [string, () => void][] = [
-    ["상품을 골라 청약해 보기", () => go("/asset/0")],
-    ["데모 콘솔에서 실적 제출, 대조, 정산", () => go("/more/console")],
-    ["부풀린 실적이 정산 보류되는 것 보기", () => go("/more/console")],
+    ["청약 중인 상품에 청약하고 서류 원문 대조해 보기", () => go(firstOffer ? `/asset/${firstOffer.id}` : "/products")],
+    ["데모 콘솔에서 새 상품 등록, 전자등록기관 심사 승인", () => go("/more/console")],
+    ["3분 청약이 끝나면 마감·배정과 환불 보기", () => go("/more/console")],
+    ["운용 중인 상품의 실적 제출, 대조, 부풀린 실적 보류", () => go("/more/console")],
     ["홈에서 쌓인 배당 받기", () => goTab("/")],
     ["박서준 계좌로 바꿔 청약이 거부되는지 보기", () => switchAccount("investorD")],
   ];

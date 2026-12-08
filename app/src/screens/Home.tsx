@@ -1,11 +1,13 @@
-import { assetTypeName, compactWon, units, won, yieldText, pct } from "../format";
+import { assetTypeName, compactWon, count, cycle, dateTime, units, untilText, won, yieldText, pct } from "../format";
 import { Icon } from "../icons";
-import { Asset, Holding, earned, earnedRatio, photoOf, portfolioTotal, remainingUnits, soldRatio } from "../model";
+import { Asset, Holding, earned, earnedRatio, photoOf, portfolioTotal, stageOf, stageOrder } from "../model";
 import { go, goTab, useStore } from "../store";
 import {
   ActivityRow,
   AsyncButton,
   Card,
+  Chip,
+  DemandBar,
   GainText,
   Hairline,
   LoadingOrError,
@@ -13,8 +15,12 @@ import {
   ProgressBar,
   Screen,
   SectionHeader,
+  StageChip,
   Thumb,
   TopBar,
+  demandLabel,
+  stageText,
+  useNow,
 } from "../ui";
 
 export function Home() {
@@ -22,6 +28,11 @@ export function Home() {
   const header = <TopBar wordmark account />;
   if (!state) return <Screen header={header}><LoadingOrError variant="home" /></Screen>;
   const held = state.portfolio.holdings.filter((h) => h.units > 0);
+  const now = Math.floor(Date.now() / 1000);
+  const offers = state.assets.filter((a) => stageOf(a, now) === "offering");
+  const running = state.assets
+    .filter((a) => stageOf(a, now) !== "offering")
+    .sort((a, b) => stageOrder[stageOf(a, now)] - stageOrder[stageOf(b, now)] || (b.annualYield ?? -1) - (a.annualYield ?? -1));
   return (
     <Screen header={header}>
       <InvestmentCard />
@@ -47,11 +58,27 @@ export function Home() {
         )}
       </Card>
       <SectionHeader title="청약할 수 있는 상품" trailing="전체 보기" onTrailing={() => goTab("/products")} />
-      {state.assets
-        .filter((a) => a.open)
-        .map((a) => (
-          <OfferCard key={a.id} asset={a} />
-        ))}
+      {offers.length === 0 && (
+        <Card>
+          <p className="label dim">지금 청약을 받는 상품이 없어요. 새 상품은 발행 심사를 거쳐 청약이 열립니다.</p>
+        </Card>
+      )}
+      {offers.map((a) => (
+        <OfferCard key={a.id} asset={a} />
+      ))}
+      {running.length > 0 && (
+        <>
+          <SectionHeader title="운용 중인 상품" trailing="전체 보기" onTrailing={() => goTab("/products")} />
+          <Card pad={8}>
+            {running.map((a, i) => (
+              <div key={a.id}>
+                <CompactRow asset={a} />
+                {i < running.length - 1 && <Hairline style={{ marginLeft: 70 }} />}
+              </div>
+            ))}
+          </Card>
+        </>
+      )}
       <SectionHeader title="최근 소식" trailing="전체 보기" onTrailing={() => goTab("/news")} />
       <Card pad={16}>
         {state.activity.length === 0 && <p className="label dim">아직 소식이 없어요.</p>}
@@ -97,6 +124,15 @@ function InvestmentCard() {
         </div>
         <AsyncButton onClick={() => act("faucet")}>채우기</AsyncButton>
       </div>
+      {p.pendingSubscriptions > 0 && (
+        <div className="row-between" style={{ marginTop: 14 }}>
+          <div className="figure">
+            <span className="caption dim">청약 대기금</span>
+            <strong className="num">{won(p.pendingSubscriptions)}</strong>
+          </div>
+          <span className="caption dim">마감 후 배정, 남는 금액은 환불</span>
+        </div>
+      )}
       <div className="row-between" style={{ marginTop: 14 }}>
         <div className="figure">
           <span className="caption dim">받을 배당</span>
@@ -121,7 +157,10 @@ export function HoldingRow({ asset, holding, onClick }: { asset: Asset; holding:
       <Thumb asset={asset} size={44} />
       <div className="grow min0">
         <p className="row-title ellipsis">{asset.name}</p>
-        <p className="row-sub num">{units(holding.units)}</p>
+        <p className="row-sub num baseline-row" style={{ gap: 6 }}>
+          <span>{units(holding.units)}</span>
+          {holding.locked > 0 && <Chip text={`처분제한 ${count(holding.locked)}좌`} tone="warn" />}
+        </p>
       </div>
       <div className="align-end">
         <p className="row-title num">{won(invested)}</p>
@@ -131,9 +170,11 @@ export function HoldingRow({ asset, holding, onClick }: { asset: Asset; holding:
   );
 }
 
-/** Product on offer: photo, yield, and how much has been subscribed. */
+/** Product on offer: photo, how much has been asked for, and when it closes. */
 export function OfferCard({ asset }: { asset: Asset }) {
-  const ratio = soldRatio(asset);
+  const now = useNow();
+  const stage = stageText(asset, now);
+  const open = stage.stage === "offering" || stage.stage === "closing" || stage.stage === "upcoming";
   return (
     <div
       className="offer-card tappable"
@@ -146,7 +187,7 @@ export function OfferCard({ asset }: { asset: Asset }) {
       <div className="offer-photo">
         <img src={photoOf(asset)} alt="" loading="lazy" />
         <div className="photo-corner">
-          <PhotoLabel parts={[assetTypeName(asset.assetType), "청약 중"]} />
+          <PhotoLabel parts={[assetTypeName(asset.assetType), stage.text]} />
         </div>
       </div>
       <div className="offer-body">
@@ -154,27 +195,80 @@ export function OfferCard({ asset }: { asset: Asset }) {
           <h3 className="offer-name ellipsis">{asset.name}</h3>
           <p className="caption-13 dim">{asset.location}</p>
         </div>
-        <div className="row-between baseline" style={{ marginTop: 12 }}>
-          <div>
-            <p className="amount-l num" style={{ color: asset.annualYield == null ? "var(--dim)" : "var(--up)" }}>
-              {yieldText(asset.annualYield)}
-            </p>
-            <p className="caption dim">연 환산 배당수익률</p>
+        {open ? (
+          <>
+            <div className="row-between baseline" style={{ marginTop: 12 }}>
+              <div>
+                <p className="amount-l num" style={{ color: "var(--brand)" }}>
+                  {demandLabel(asset)}
+                </p>
+                <p className="caption dim">
+                  {count(asset.unitsRequested)}좌 청약 · {asset.subscriberCount}명
+                </p>
+              </div>
+              <div className="align-end">
+                <p className="figure-17 num">{compactWon(asset.totalUnits * asset.unitPrice)}</p>
+                <p className="caption dim">모집 금액</p>
+              </div>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <DemandBar asset={asset} />
+              <div className="row-between caption sub num" style={{ marginTop: 7 }}>
+                <span>최소 모집 {Math.round((asset.minUnits / Math.max(1, asset.totalUnits)) * 100)}%</span>
+                <span>
+                  {dateTime(asset.offeringEnd)} 마감 · {untilText(asset.offeringEnd, now)}
+                </span>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="row-between baseline" style={{ marginTop: 12 }}>
+            <div>
+              <p className="amount-l num" style={{ color: asset.annualYield == null ? "var(--dim)" : "var(--up)" }}>
+                {yieldText(asset.annualYield)}
+              </p>
+              <p className="caption dim">연 환산 배당수익률</p>
+            </div>
+            <div className="align-end">
+              <p className="figure-17 num">{units(asset.unitsSold)}</p>
+              <p className="caption dim">발행</p>
+            </div>
           </div>
-          <div className="align-end">
-            <p className="figure-17 num">{won(asset.unitPrice)}</p>
-            <p className="caption dim">1좌</p>
-          </div>
-        </div>
-        <div style={{ marginTop: 12 }}>
-          <ProgressBar value={ratio} />
-          <div className="row-between caption sub num" style={{ marginTop: 7 }}>
-            <span>
-              {compactWon(asset.totalUnits * asset.unitPrice)} 중 {Math.round(ratio * 100)}% 모집
-            </span>
-            <span>{units(remainingUnits(asset))} 남음</span>
-          </div>
-        </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** One line per product: thumbnail, name, stage and the figure that matters at that stage. */
+export function CompactRow({ asset }: { asset: Asset }) {
+  const stage = stageOf(asset);
+  return (
+    <div
+      className="compact-row tappable"
+      role="button"
+      tabIndex={0}
+      onClick={() => go(`/asset/${asset.id}`)}
+      onKeyDown={(e) => e.key === "Enter" && go(`/asset/${asset.id}`)}
+    >
+      <Thumb asset={asset} size={46} />
+      <div className="grow min0">
+        <p className="row-title ellipsis">{asset.name}</p>
+        <p className="baseline-row" style={{ marginTop: 3, gap: 6 }}>
+          <StageChip asset={asset} />
+          <span className="caption dim num">
+            {stage === "issued" ? `발행 ${units(asset.unitsSold)}` : `모집 ${compactWon(asset.totalUnits * asset.unitPrice)}`}
+          </span>
+        </p>
+      </div>
+      <div className="align-end">
+        {stage === "issued" ? (
+          <p className="figure-17 num" style={{ color: asset.annualYield == null ? "var(--dim)" : "var(--up)" }}>
+            {yieldText(asset.annualYield)}
+          </p>
+        ) : (
+          <p className="caption dim">{stage === "draft" ? "심사 중" : stage === "cancelled" ? "전액 환불" : ""}</p>
+        )}
       </div>
     </div>
   );

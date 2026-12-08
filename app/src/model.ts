@@ -8,6 +8,8 @@ export type Holding = AppState["portfolio"]["holdings"][number];
 export type Portfolio = AppState["portfolio"];
 export type Activity = AppState["activity"][number];
 export type AccountInfo = AppState["accounts"][number];
+export type Subscription = Portfolio["subscriptions"][number];
+export type AssetDoc = Asset["docs"][number];
 
 export const Status = { submitted: 0, verified: 1, flagged: 2, rejected: 3, settled: 4 } as const;
 
@@ -22,8 +24,8 @@ export const wasCorrected = (a: Asset, r: Report) =>
   r.deviationBps > a.toleranceBps && (r.status === Status.verified || r.status === Status.settled);
 
 export const earned = (h: { claimed: number; claimable: number }) => h.claimed + h.claimable;
-/** Holdings at cost, cash, and dividends waiting to be collected. */
-export const portfolioTotal = (p: Portfolio) => p.invested + p.balance + p.claimable;
+/** Holdings at cost, cash, subscription money in escrow, and dividends waiting to be collected. */
+export const portfolioTotal = (p: Portfolio) => p.invested + p.balance + p.claimable + (p.pendingSubscriptions ?? 0);
 export const earnedRatio = (p: Portfolio) => (p.invested > 0 ? earned(p) / p.invested : null);
 
 /** Reference photo by asset type, the same choice the iPhone app makes. */
@@ -35,3 +37,35 @@ export function photoOf(a: { assetType: number; id: number }): string {
 
 export const shortWallet = (wallet?: string | null) =>
   wallet && wallet.length > 10 ? `${wallet.slice(0, 4)}…${wallet.slice(-4)}` : "";
+
+// ----- issuance stages -----
+
+export const nowSec = () => Math.floor(Date.now() / 1000);
+
+/**
+ * Where an asset is in its issuance, as an investor sees it.
+ * On chain there are four statuses; an open offering whose period is over is
+ * shown as waiting for the close and allocation.
+ */
+export type Stage = "draft" | "upcoming" | "offering" | "closing" | "issued" | "cancelled";
+
+export function stageOf(a: Asset, now = nowSec()): Stage {
+  if (a.status === 0) return "draft";
+  if (a.status === 2) return "issued";
+  if (a.status === 3) return "cancelled";
+  if (now < a.offeringStart) return "upcoming";
+  if (now >= a.offeringEnd) return "closing";
+  return "offering";
+}
+
+/** List order: what can be subscribed first, then what is running, then the rest. */
+export const stageOrder: Record<Stage, number> = { offering: 0, upcoming: 1, closing: 2, issued: 3, draft: 4, cancelled: 5 };
+
+export const requestRatio = (a: Asset) => (a.totalUnits > 0 ? a.unitsRequested / a.totalUnits : 0);
+export const minRatio = (a: Asset) => (a.totalUnits > 0 ? a.minUnits / a.totalUnits : 0);
+/** Share of each subscription that was allocated, once the offering closed. */
+export const allocRatio = (a: Asset) => (a.allocDen > 0 ? a.allocNum / a.allocDen : null);
+export const subscriptionOf = (p: Portfolio | undefined, assetId: number) => p?.subscriptions.find((s) => s.assetId === assetId);
+/** The holder's share of the CO2 avoided by settled output. */
+export const myCo2Kg = (a: Asset, units: number) => (a.unitsSold > 0 ? (a.totalCo2Kg * units) / a.unitsSold : 0);
+export const supplyMatches = (a: Asset) => a.mintSupply != null && a.mintSupply === a.unitsSold && a.unitsSold <= a.totalUnits;

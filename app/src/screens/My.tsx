@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { Donut } from "../charts";
-import { pct, won, yieldText } from "../format";
-import { Activity, Asset, Holding, earned, earnedRatio, portfolioTotal } from "../model";
+import { co2Text, dateTime, pct, units, untilText, won, yieldText } from "../format";
+import { Activity, Asset, Holding, Subscription, earned, earnedRatio, myCo2Kg, portfolioTotal, stageOf } from "../model";
 import { go, goTab, useStore } from "../store";
-import { ActivityRow, AsyncButton, Card, Hairline, InfoRow, LoadingOrError, Screen, SectionHeader, StatTile, TopBar } from "../ui";
+import { ActivityRow, AsyncButton, Card, Chip, Hairline, InfoRow, LoadingOrError, Screen, SectionHeader, StatTile, Thumb, Tone, TopBar, useNow } from "../ui";
 import { HoldingRow } from "./Home";
 
 const historyFilters = [
   { label: "전체", match: () => true },
-  { label: "청약", match: (a: Activity) => a.kind === "Subscribe" },
+  { label: "청약", match: (a: Activity) => a.kind === "Subscribe" || a.kind === "SettleSubscription" },
   { label: "배당", match: (a: Activity) => a.kind === "Claim" },
   { label: "이전", match: (a: Activity) => a.kind === "TransferUnits" || a.kind === "ForceTransfer" },
 ];
@@ -28,7 +28,14 @@ export function My() {
       return asset ? { key: `asset-${asset.id}`, name: asset.name, value: h.units * asset.unitPrice, color: sliceColors[i % sliceColors.length] } : null;
     })
     .filter((s): s is NonNullable<typeof s> => !!s);
+  if (p.pendingSubscriptions > 0)
+    slices.push({ key: "escrow", name: "청약 대기금", value: p.pendingSubscriptions, color: "color-mix(in srgb, var(--brand) 35%, transparent)" });
   if (p.balance > 0) slices.push({ key: "cash", name: "예치금", value: p.balance, color: "color-mix(in srgb, var(--dim) 45%, transparent)" });
+  const subscriptions = [...p.subscriptions].sort((a, b) => Number(a.settled) - Number(b.settled) || b.assetId - a.assetId);
+  const co2 = p.holdings.reduce((sum, h) => {
+    const asset = state.assets.find((a) => a.id === h.assetId);
+    return sum + (asset ? myCo2Kg(asset, h.units) : 0);
+  }, 0);
   const total = Math.max(1, slices.reduce((s, x) => s + x.value, 0));
   const history = state.activity.filter((a) => a.mine && historyFilters[filter].match(a));
   const gain = earned(p);
@@ -64,6 +71,11 @@ export function My() {
           <StatTile label="투자 원금" value={won(p.invested)} />
           <StatTile label="예치금" value={won(p.balance)} />
         </div>
+        {p.pendingSubscriptions > 0 && (
+          <div style={{ marginTop: 8 }}>
+            <InfoRow label="청약 대기금 (마감 후 배정, 남으면 환불)" value={won(p.pendingSubscriptions)} />
+          </div>
+        )}
       </Card>
       <Card>
         <div className="row-between">
@@ -77,7 +89,24 @@ export function My() {
         </div>
         <Hairline style={{ margin: "12px 0" }} />
         <InfoRow label="지금까지 받은 배당" value={won(p.claimed)} />
+        {co2 > 0 && <InfoRow label="내 몫의 검증된 탄소감축" value={co2Text(co2)} color="var(--good)" />}
       </Card>
+      {subscriptions.length > 0 && (
+        <>
+          <SectionHeader title="청약 내역" />
+          <Card pad={16}>
+            {subscriptions.map((sub, i) => {
+              const asset = state.assets.find((a) => a.id === sub.assetId);
+              return asset ? (
+                <div key={sub.assetId}>
+                  <SubscriptionRow asset={asset} sub={sub} />
+                  {i < subscriptions.length - 1 && <Hairline style={{ marginLeft: 56 }} />}
+                </div>
+              ) : null;
+            })}
+          </Card>
+        </>
+      )}
       <SectionHeader title="보유 상품" />
       {held.length === 0 && (
         <Card>
@@ -132,5 +161,42 @@ function HoldingCard({ asset, holding }: { asset: Asset; holding: Holding }) {
         </AsyncButton>
       </div>
     </Card>
+  );
+}
+
+/** One subscription: what was asked and paid, and what came of it. */
+function SubscriptionRow({ asset, sub }: { asset: Asset; sub: Subscription }) {
+  const now = useNow();
+  const stage = stageOf(asset, now);
+  let status: { text: string; tone: Tone };
+  if (sub.settled) {
+    if (sub.allocated > 0) {
+      status = { text: `${units(sub.allocated)} 배정${sub.refunded > 0 ? ` · ${won(sub.refunded)} 환불` : ""}`, tone: "good" };
+    } else if (stage === "cancelled") {
+      status = { text: "발행 취소 · 전액 환불", tone: "bad" };
+    } else {
+      status = { text: "배정 없음 · 전액 환불", tone: "neutral" };
+    }
+  } else if (stage === "offering" || stage === "upcoming") {
+    status = { text: `접수 · 마감 ${untilText(asset.offeringEnd, now)}`, tone: "brand" };
+  } else if (stage === "cancelled") {
+    status = { text: "발행 취소 · 환불 대기", tone: "bad" };
+  } else {
+    status = { text: "마감 · 배정 대기", tone: "warn" };
+  }
+  return (
+    <div className="holding-row tappable" role="button" tabIndex={0} onClick={() => go(`/asset/${asset.id}`)} onKeyDown={(e) => e.key === "Enter" && go(`/asset/${asset.id}`)}>
+      <Thumb asset={asset} size={44} />
+      <div className="grow min0">
+        <p className="row-title ellipsis">{asset.name}</p>
+        <p className="row-sub num nowrap">
+          {units(sub.requested)} · {won(sub.paid)}
+        </p>
+        {!sub.settled && stage === "closing" && <p className="caption dim num">마감 {dateTime(asset.offeringEnd)}</p>}
+      </div>
+      <div className="align-end">
+        <Chip text={status.text} tone={status.tone} />
+      </div>
+    </div>
   );
 }

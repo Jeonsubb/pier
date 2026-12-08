@@ -1,8 +1,8 @@
-import { dayHeading } from "../format";
+import { count, dayHeading, demandText, untilText } from "../format";
 import { Icon } from "../icons";
-import { Activity, Asset, pendingCount, settledReports } from "../model";
+import { Activity, Asset, pendingCount, settledReports, stageOf, stageOrder } from "../model";
 import { go, useStore } from "../store";
-import { ActivityRow, Card, LoadingOrError, Screen, SectionHeader, Thumb, TopBar } from "../ui";
+import { ActivityRow, Card, LoadingOrError, Screen, SectionHeader, StageChip, Thumb, TopBar, useNow } from "../ui";
 
 /** What happened to the products: reports, checks, settlements and payouts. */
 export function News() {
@@ -18,10 +18,12 @@ export function News() {
   }
   return (
     <Screen header={header}>
-      <SectionHeader title="검증 현황" />
-      {state.assets.map((a) => (
-        <PipelineCard key={a.id} asset={a} />
-      ))}
+      <SectionHeader title="상품 현황" />
+      {[...state.assets]
+        .sort((a, b) => stageOrder[stageOf(a)] - stageOrder[stageOf(b)] || a.id - b.id)
+        .map((a) => (
+          <PipelineCard key={a.id} asset={a} />
+        ))}
       <SectionHeader title="소식" />
       {state.activity.length === 0 && (
         <Card>
@@ -40,30 +42,79 @@ export function News() {
   );
 }
 
-/** Where each product's reports stand between submission and payout. */
+/**
+ * Where each product stands. Before issuance: filing, subscriptions and the close.
+ * After issuance: reports between submission and payout.
+ */
 export function PipelineCard({ asset, compact }: { asset: Asset; compact?: boolean }) {
+  const now = useNow();
+  const stage = stageOf(asset, now);
   const pending = pendingCount(asset);
-  const stages = [
-    { label: "검증 대기", count: asset.waiting.submitted, tone: "var(--sub)" },
-    { label: "확인 필요", count: asset.waiting.flagged, tone: "var(--warn)" },
-    { label: "정산 대기", count: asset.waiting.verified, tone: "var(--good)" },
-    { label: "정산 완료", count: settledReports(asset).length, tone: "var(--brand)" },
-  ];
+  const minPct = Math.round((asset.minUnits / Math.max(1, asset.totalUnits)) * 100);
+  let subtitle: string;
+  let cells: { label: string; value: string; tone?: string }[];
+  if (stage === "issued") {
+    subtitle = pending === 0 ? "제출된 실적이 모두 정산됐어요" : `처리 중인 실적 ${pending}건`;
+    cells = [
+      { label: "검증 대기", value: String(asset.waiting.submitted), tone: asset.waiting.submitted > 0 ? "var(--sub)" : undefined },
+      { label: "확인 필요", value: String(asset.waiting.flagged), tone: asset.waiting.flagged > 0 ? "var(--warn)" : undefined },
+      { label: "정산 대기", value: String(asset.waiting.verified), tone: asset.waiting.verified > 0 ? "var(--good)" : undefined },
+      { label: "정산 완료", value: String(settledReports(asset).length), tone: "var(--brand)" },
+    ];
+  } else if (stage === "draft") {
+    subtitle = "발행 심사를 기다리고 있어요";
+    cells = [
+      { label: "서류", value: `${asset.docs.length}건`, tone: "var(--ink)" },
+      { label: "심사", value: "대기", tone: "var(--warn)" },
+      { label: "청약", value: "예정" },
+      { label: "발행", value: "-" },
+    ];
+  } else if (stage === "cancelled") {
+    subtitle = "최소 모집에 못 미쳐 발행이 취소됐어요";
+    cells = [
+      { label: "청약", value: `${count(asset.unitsRequested)}좌`, tone: "var(--ink)" },
+      { label: "최소 모집", value: `${minPct}%` },
+      { label: "결과", value: "취소", tone: "var(--bad)" },
+      { label: "환불", value: asset.escrow > 0 ? "진행 중" : "완료", tone: "var(--sub)" },
+    ];
+  } else {
+    subtitle =
+      stage === "closing"
+        ? "청약이 끝났어요. 마감·배정을 기다려요"
+        : `청약자 ${asset.subscriberCount}명 · 최소 모집 ${count(asset.minUnits)}좌`;
+    const reached = asset.unitsRequested >= asset.minUnits;
+    cells = [
+      { label: "청약", value: `${count(asset.unitsRequested)}좌`, tone: "var(--ink)" },
+      {
+        label: asset.unitsRequested > asset.totalUnits ? "경쟁률" : "청약률",
+        value: demandText(asset.unitsRequested, asset.totalUnits),
+        tone: "var(--brand)",
+      },
+      { label: "최소 모집", value: reached ? "달성" : `${minPct}%`, tone: reached ? "var(--good)" : "var(--sub)" },
+      stage === "closing"
+        ? { label: "배정", value: "대기", tone: "var(--warn)" }
+        : { label: "마감", value: untilText(asset.offeringEnd, now).replace(" 남음", ""), tone: "var(--ink)" },
+    ];
+  }
   return (
-    <Card pad={16} onClick={() => go(`/asset/${asset.id}?tab=verification`)} className={compact ? "compact" : undefined}>
+    <Card
+      pad={16}
+      onClick={() => go(`/asset/${asset.id}${stage === "issued" ? "?tab=verification" : "?tab=issuance"}`)}
+      className={compact ? "compact" : undefined}
+    >
       <div className="pipeline-head">
         <Thumb asset={asset} size={40} />
         <div className="grow min0">
           <p className="row-title-15 ellipsis">{asset.name}</p>
-          <p className="caption dim">{pending === 0 ? "제출된 실적이 모두 정산됐어요" : `처리 중인 실적 ${pending}건`}</p>
+          <p className="caption dim ellipsis">{subtitle}</p>
         </div>
-        <Icon name="chevronRight" size={14} stroke={2.6} className="dim" />
+        <StageChip asset={asset} />
       </div>
       <div className="stage-row">
-        {stages.map((s) => (
-          <div key={s.label} className="pipe-stage">
-            <span>{s.label}</span>
-            <strong className="num" style={{ color: s.count > 0 ? s.tone : undefined }}>{s.count}</strong>
+        {cells.map((c) => (
+          <div key={c.label} className="pipe-stage">
+            <span>{c.label}</span>
+            <strong className="num" style={{ color: c.tone }}>{c.value}</strong>
           </div>
         ))}
       </div>

@@ -1,27 +1,54 @@
 import { useState } from "react";
+import { sha256Hex } from "../chain";
 import { BarChart } from "../charts";
 import {
   assetTypeName,
   bps,
   clock,
+  co2FactorText,
+  co2Text,
   compactWon,
   count,
   cycle,
+  dateTime,
+  day,
   metric,
   metricAxis,
   metricName,
   period,
+  rangeText,
+  shortHash,
   splitRoleName,
   units,
+  untilText,
   won,
   yieldText,
 } from "../format";
 import { Icon } from "../icons";
-import { Asset as AssetT, Holding, Report, Status, earned, perUnit, photoOf, remainingUnits, settledReports, soldRatio, wasCorrected } from "../model";
+import {
+  Asset as AssetT,
+  AssetDoc,
+  Holding,
+  Report,
+  Stage,
+  Status,
+  allocRatio,
+  earned,
+  myCo2Kg,
+  perUnit,
+  photoOf,
+  settledReports,
+  stageOf,
+  subscriptionOf,
+  supplyMatches,
+  wasCorrected,
+} from "../model";
 import { back, useStore } from "../store";
 import {
   AsyncButton,
   Card,
+  Chip,
+  DemandBar,
   Hairline,
   InfoRow,
   LoadingOrError,
@@ -33,21 +60,30 @@ import {
   StatusChip,
   Steps,
   TopBar,
+  demandLabel,
+  stageText,
+  useNow,
 } from "../ui";
 import { OrderFlow, TransferSheet } from "./Order";
 
-const sections = [
+const allSections = [
   { key: "performance", label: "실적" },
   { key: "payouts", label: "배당" },
   { key: "verification", label: "검증" },
+  { key: "issuance", label: "발행" },
   { key: "info", label: "정보" },
 ] as const;
-type SectionKey = (typeof sections)[number]["key"];
+type SectionKey = (typeof allSections)[number]["key"];
+
+/** Before issuance there is no performance to show, so only the issuance and the terms. */
+const sectionsFor = (stage: Stage) =>
+  stage === "issued" ? allSections : allSections.filter((s) => s.key === "issuance" || s.key === "info");
 
 export function AssetScreen({ id, initial }: { id: number; initial?: string | null }) {
   const { state, asset: find, holding: findHolding } = useStore();
-  const [section, setSection] = useState<SectionKey>(
-    (sections.find((s) => s.key === initial)?.key as SectionKey) ?? "performance",
+  const now = useNow();
+  const [chosen, setSection] = useState<SectionKey | null>(
+    (allSections.find((s) => s.key === initial)?.key as SectionKey) ?? null,
   );
   const [scrolled, setScrolled] = useState(false);
   const [ordering, setOrdering] = useState(false);
@@ -73,6 +109,11 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
   }
   const holding = findHolding(id);
   const held = holding?.units ?? 0;
+  const locked = holding?.locked ?? 0;
+  const stage = stageOf(asset, now);
+  const label = stageText(asset, now);
+  const sections = sectionsFor(stage);
+  const section: SectionKey = sections.some((s) => s.key === chosen) ? chosen! : sections[0].key;
 
   return (
     <div className="screen-stack">
@@ -88,12 +129,12 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
           <img src={photoOf(asset)} alt="" />
           <div className="hero-shade" />
           <div className="hero-label">
-            <PhotoLabel parts={[assetTypeName(asset.assetType), asset.open ? "청약 중" : "모집 마감"]} />
+            <PhotoLabel parts={[assetTypeName(asset.assetType), label.text]} />
           </div>
           <span className="hero-note">참고 사진</span>
         </div>
         <div className="detail-body">
-          <Summary asset={asset} held={held} />
+          <Summary asset={asset} held={held} stage={stage} now={now} />
           <div className="section-tabs">
             {sections.map((s) => (
               <button
@@ -108,65 +149,152 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
           </div>
           {section === "performance" && <PerformanceSection asset={asset} />}
           {section === "payouts" && <PayoutSection asset={asset} holding={holding} />}
-          {section === "verification" && <VerificationSection asset={asset} onSelect={setReportIndex} />}
+          {section === "verification" && <VerificationSection asset={asset} held={held} onSelect={setReportIndex} />}
+          {section === "issuance" && <IssuanceSection asset={asset} stage={stage} now={now} />}
           {section === "info" && <InfoSection asset={asset} />}
         </div>
       </Screen>
       <div className="order-bar">
-        {held > 0 && (
-          <button className="glass-button" onClick={() => setTransferring(true)}>
-            이전
+        {stage === "offering" ? (
+          <button className="glass-button prominent" data-testid="order-open" onClick={() => setOrdering(true)}>
+            청약하기
+          </button>
+        ) : stage === "issued" && held > 0 ? (
+          <button className="glass-button prominent" data-testid="transfer-open" onClick={() => setTransferring(true)}>
+            보유자 간 이전
+          </button>
+        ) : (
+          <button className="glass-button prominent" data-testid="order-open" disabled>
+            {stage === "closing"
+              ? "배정 대기 중"
+              : stage === "draft"
+                ? "심사 대기 중"
+                : stage === "upcoming"
+                  ? `${dateTime(asset.offeringStart)}부터 청약`
+                  : stage === "cancelled"
+                    ? "발행이 취소된 상품이에요"
+                    : "청약이 끝난 상품이에요"}
           </button>
         )}
-        <button className="glass-button prominent" data-testid="order-open" disabled={!asset.open} onClick={() => setOrdering(true)}>
-          {asset.open ? "청약하기" : "모집 마감"}
-        </button>
       </div>
       {ordering && <OrderFlow asset={asset} onClose={() => setOrdering(false)} />}
-      {transferring && <TransferSheet asset={asset} held={held} onClose={() => setTransferring(false)} />}
+      {transferring && <TransferSheet asset={asset} held={held} locked={locked} onClose={() => setTransferring(false)} />}
       {reportIndex != null && <ReportSheet asset={asset} index={reportIndex} onClose={() => setReportIndex(null)} />}
     </div>
   );
 }
 
-function Summary({ asset, held }: { asset: AssetT; held: number }) {
-  const ratio = soldRatio(asset);
-  return (
-    <Card>
+function Summary({ asset, held, stage, now }: { asset: AssetT; held: number; stage: Stage; now: number }) {
+  const { state } = useStore();
+  const mine = subscriptionOf(state?.portfolio, asset.id);
+  const head = (
+    <>
       <h1 className="detail-name">{asset.name}</h1>
       <p className="label dim" style={{ marginTop: 3 }}>{asset.location}</p>
-      <p className="baseline-row" style={{ marginTop: 14, gap: 8 }}>
-        <span className="amount-xxl num" style={{ color: asset.annualYield == null ? "var(--dim)" : "var(--up)" }}>
-          {yieldText(asset.annualYield)}
-        </span>
-        <span className="label sub">연 환산 배당수익률</span>
-      </p>
-      <p className="caption dim" style={{ marginTop: 3 }}>
-        {asset.annualYield == null
-          ? "정산된 기간이 3건을 넘으면 표시돼요"
-          : `최근 ${Math.round(asset.yieldDays)}일 동안 정산된 실적 기준이며 앞으로의 수익을 보장하지 않아요`}
-      </p>
-      <div className="tile-grid" style={{ marginTop: 16 }}>
-        <StatTile label="1좌 가격" value={won(asset.unitPrice)} />
-        <StatTile label="배당" value={cycle(asset.assetType)} />
-        <StatTile label="모집 금액" value={compactWon(asset.totalUnits * asset.unitPrice)} />
-        <StatTile label="내 보유" value={held > 0 ? units(held) : "없음"} />
-      </div>
-      <div style={{ marginTop: 18 }}>
-        <div className="row-between">
-          <span className="label-medium sub">모집 현황</span>
-          <strong className="num" style={{ color: "var(--brand)", fontSize: 15 }}>{Math.round(ratio * 100)}%</strong>
-        </div>
-        <div style={{ marginTop: 7 }}>
-          <ProgressBar value={ratio} height={8} />
-        </div>
-        <div className="row-between caption dim num" style={{ marginTop: 7 }}>
-          <span>
-            {count(asset.unitsSold)} / {units(asset.totalUnits)}
+    </>
+  );
+  if (stage === "issued") {
+    const alloc = allocRatio(asset);
+    return (
+      <Card>
+        {head}
+        <p className="baseline-row" style={{ marginTop: 14, gap: 8 }}>
+          <span className="amount-xxl num" style={{ color: asset.annualYield == null ? "var(--dim)" : "var(--up)" }}>
+            {yieldText(asset.annualYield)}
           </span>
-          <span>{units(remainingUnits(asset))} 남음</span>
+          <span className="label sub">연 환산 배당수익률</span>
+        </p>
+        <p className="caption dim" style={{ marginTop: 3 }}>
+          {asset.annualYield == null
+            ? "정산된 기간이 3건을 넘으면 표시돼요"
+            : `최근 ${Math.round(asset.yieldDays)}일 동안 정산된 실적 기준이며 앞으로의 수익을 보장하지 않아요`}
+        </p>
+        <div className="tile-grid" style={{ marginTop: 16 }}>
+          <StatTile label="1좌 가격" value={won(asset.unitPrice)} />
+          <StatTile label="배당" value={cycle(asset.assetType)} />
+          <StatTile label="발행 금액" value={compactWon(asset.unitsSold * asset.unitPrice)} />
+          <StatTile label="내 보유" value={held > 0 ? units(held) : "없음"} />
         </div>
+        <div style={{ marginTop: 12 }}>
+          <InfoRow label="발행일" value={asset.issuedAt ? day(asset.issuedAt) : "-"} />
+          <InfoRow
+            label="발행 수량"
+            value={`${count(asset.unitsSold)} / ${units(asset.totalUnits)}`}
+          />
+          <InfoRow
+            label="배정"
+            value={alloc == null ? "-" : alloc >= 1 ? "청약 전량 배정" : `안분배정 ${Math.round(alloc * 1000) / 10}%`}
+          />
+        </div>
+      </Card>
+    );
+  }
+  const minPct = Math.round((asset.minUnits / Math.max(1, asset.totalUnits)) * 100);
+  const big =
+    stage === "draft" ? "심사 대기" : stage === "cancelled" ? "발행 취소" : demandLabel(asset);
+  const bigColor = stage === "cancelled" ? "var(--bad)" : stage === "draft" ? "var(--sub)" : "var(--brand)";
+  const caption =
+    stage === "draft"
+      ? "전자등록기관이 제출 서류를 심사하고 있어요. 승인되면 청약이 열립니다."
+      : stage === "cancelled"
+        ? `청약이 최소 모집(${units(asset.minUnits)})에 못 미쳐 발행이 취소됐어요. 청약금은 전액 돌려드려요.`
+        : stage === "closing"
+          ? "청약 기간이 끝났어요. 마감 처리 후 배정과 환불이 진행됩니다."
+          : stage === "upcoming"
+            ? `${dateTime(asset.offeringStart)}부터 청약을 받아요.`
+            : `${dateTime(asset.offeringEnd)}에 마감해요 · ${untilText(asset.offeringEnd, now)}`;
+  return (
+    <Card>
+      {head}
+      <p className="baseline-row" style={{ marginTop: 14, gap: 8 }}>
+        <span className="amount-xxl num" style={{ color: bigColor }}>{big}</span>
+        {(stage === "offering" || stage === "closing" || stage === "upcoming") && (
+          <span className="label sub num">{count(asset.unitsRequested)}좌 청약 · {asset.subscriberCount}명</span>
+        )}
+      </p>
+      <p className="caption dim" style={{ marginTop: 3 }}>{caption}</p>
+      <div className="tile-grid" style={{ marginTop: 16 }}>
+        <StatTile label="청약 기간" value={rangeText(asset.offeringStart, asset.offeringEnd)} />
+        <StatTile label="모집 금액" value={compactWon(asset.totalUnits * asset.unitPrice)} />
+        <StatTile label="최소 모집" value={`${minPct}% · ${units(asset.minUnits)}`} />
+        <StatTile label="1인당 한도" value={asset.retailCapUnits > 0 ? `${units(asset.retailCapUnits)}` : "없음"} />
       </div>
+      {stage !== "draft" && (
+        <div style={{ marginTop: 18 }}>
+          <div className="row-between">
+            <span className="label-medium sub">청약 현황</span>
+            <strong className="num" style={{ color: stage === "cancelled" ? "var(--bad)" : "var(--brand)", fontSize: 15 }}>
+              {demandLabel(asset).replace(/^(청약률|경쟁률) /, "")}
+            </strong>
+          </div>
+          <div style={{ marginTop: 9 }}>
+            <DemandBar asset={asset} height={8} labels />
+          </div>
+          <div className="row-between caption dim num" style={{ marginTop: 8 }}>
+            <span>
+              {count(asset.unitsRequested)} / {units(asset.totalUnits)}
+            </span>
+            <span>1좌 {won(asset.unitPrice)}</span>
+          </div>
+        </div>
+      )}
+      {mine && (
+        <div className="my-subscription">
+          <span className="caption dim">내 청약</span>
+          <strong className="num">
+            {units(mine.requested)} · {won(mine.paid)}
+          </strong>
+          <span className="caption sub">
+            {mine.settled
+              ? mine.allocated > 0
+                ? `${units(mine.allocated)} 배정${mine.refunded > 0 ? ` · ${won(mine.refunded)} 환불` : ""}`
+                : "전액 환불"
+              : stage === "cancelled"
+                ? "환불 대기"
+                : "마감 때까지 보관 중"}
+          </span>
+        </div>
+      )}
     </Card>
   );
 }
@@ -320,9 +448,27 @@ function PayoutSection({ asset, holding }: { asset: AssetT; holding?: Holding })
 
 // ----- verification -----
 
-function VerificationSection({ asset, onSelect }: { asset: AssetT; onSelect: (index: number) => void }) {
+function VerificationSection({ asset, held, onSelect }: { asset: AssetT; held: number; onSelect: (index: number) => void }) {
   const list = [...asset.reports].reverse();
   return (
+    <>
+    <Card>
+      <div className="row-between">
+        <div className="figure">
+          <span className="caption dim">검증된 탄소감축량</span>
+          <span className="amount-l num" style={{ color: "var(--good)" }}>{co2Text(asset.totalCo2Kg)}</span>
+        </div>
+        <span className="co2-icon">
+          <Icon name="leaf" size={22} stroke={2} />
+        </span>
+      </div>
+      <p className="caption-13 dim" style={{ marginTop: 6 }}>
+        정산까지 끝난 {metricName(asset.metricUnit)} {metric(asset.totalMetricVerified, asset.metricUnit)} × {co2FactorText(asset.co2Factor, asset.metricUnit)}
+      </p>
+      {held > 0 && (
+        <InfoRow label="내 보유분 몫" value={co2Text(myCo2Kg(asset, held))} />
+      )}
+    </Card>
     <Card pad={16}>
       {list.length === 0 && <p className="label dim">아직 제출된 실적이 없어요.</p>}
       {list.map((r, i) => (
@@ -348,6 +494,183 @@ function VerificationSection({ asset, onSelect }: { asset: AssetT; onSelect: (in
           {i < list.length - 1 && <Hairline />}
         </div>
       ))}
+    </Card>
+    </>
+  );
+}
+
+// ----- issuance -----
+
+type StepState = "done" | "now" | "todo" | "stop";
+
+function IssuanceSection({ asset, stage, now }: { asset: AssetT; stage: Stage; now: number }) {
+  const alloc = allocRatio(asset);
+  const settledCount = settledReports(asset).length;
+  const steps: { title: string; detail: string; state: StepState }[] = [
+    {
+      title: "서류 등록",
+      detail: `서류 ${asset.docs.length}건의 해시를 체인에 기록`,
+      state: "done",
+    },
+    {
+      title: "발행 심사",
+      detail: asset.approvedAt ? `${dateTime(asset.approvedAt)} 전자등록기관 승인 · 발행 한도 ${units(asset.totalUnits)}` : "전자등록기관 심사 중",
+      state: stage === "draft" ? "now" : "done",
+    },
+    {
+      title: "청약",
+      detail:
+        stage === "draft"
+          ? `${rangeText(asset.offeringStart, asset.offeringEnd)} 예정`
+          : `${rangeText(asset.offeringStart, asset.offeringEnd)} · ${count(asset.unitsRequested)}좌 청약, ${asset.subscriberCount}명`,
+      state: stage === "draft" ? "todo" : stage === "offering" || stage === "upcoming" ? "now" : "done",
+    },
+    {
+      title: "마감·배정",
+      detail:
+        stage === "cancelled"
+          ? `최소 모집 ${units(asset.minUnits)} 미달로 발행 취소, 청약금 전액 환불`
+          : stage === "issued"
+            ? `${dateTime(asset.issuedAt)} · ${alloc != null && alloc < 1 ? `안분배정 ${Math.round(alloc * 1000) / 10}%, 초과 청약금 환불` : "청약 전량 배정"} · ${units(asset.unitsSold)} 발행`
+            : stage === "closing"
+              ? "청약 기간 종료, 마감 처리 대기"
+              : `${dateTime(asset.offeringEnd)} 마감 예정 · 최소 ${units(asset.minUnits)}`,
+      state: stage === "cancelled" ? "stop" : stage === "issued" ? "done" : stage === "closing" ? "now" : "todo",
+    },
+    {
+      title: "운용",
+      detail:
+        stage === "issued"
+          ? `실적 ${asset.reports.length}건 제출, ${settledCount}건 정산`
+          : stage === "cancelled"
+            ? "발행되지 않아 운용하지 않아요"
+            : "발행 뒤 실적 검증과 배당이 시작돼요",
+      state: stage === "issued" ? "now" : stage === "cancelled" ? "stop" : "todo",
+    },
+  ];
+  return (
+    <>
+      <Card>
+        <h3 className="heading">발행 과정</h3>
+        <ol className="timeline">
+          {steps.map((step) => (
+            <li key={step.title} className={`tl-${step.state}`}>
+              <span className="tl-dot">
+                {step.state === "done" ? <Icon name="check" size={12} stroke={3.2} /> : step.state === "stop" ? <Icon name="x" size={11} stroke={3.2} /> : null}
+              </span>
+              <div>
+                <strong>{step.title}</strong>
+                <p className="num">{step.detail}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        {stage === "offering" && (
+          <p className="caption-13 dim prose-tight" style={{ marginTop: 6 }}>
+            청약금은 마감까지 따로 보관돼요. 청약이 모집 수량을 넘으면 비율대로 나눠 배정하고 남는 금액은 돌려드려요. 최소 모집에
+            못 미치면 발행하지 않고 전액 환불합니다.
+          </p>
+        )}
+      </Card>
+      <DocumentsCard asset={asset} />
+      <Card>
+        <h3 className="heading" style={{ marginBottom: 6 }}>총량 대사</h3>
+        {stage === "issued" ? (
+          <>
+            <InfoRow label="장부의 발행 수량" value={units(asset.unitsSold)} />
+            <InfoRow label="체인의 토큰 총량" value={asset.mintSupply == null ? "읽지 못함" : units(asset.mintSupply)} />
+            <div className="row-between" style={{ padding: "7px 0" }}>
+              <span className="info-label">결과</span>
+              {supplyMatches(asset) ? <Chip text="일치" tone="good" /> : <Chip text="불일치" tone="bad" />}
+            </div>
+            <InfoRow
+              label="전자등록기관 확인"
+              value={asset.supplyChecks > 0 ? `${clock(asset.supplyCheckedAt)} · ${asset.supplyChecks}회` : "아직 없음"}
+            />
+          </>
+        ) : (
+          <InfoRow label="체인의 토큰 총량" value={`${units(asset.mintSupply ?? 0)} (발행 전)`} />
+        )}
+        {(stage === "offering" || stage === "closing") && asset.escrow > 0 && (
+          <InfoRow label="보관 중인 청약금" value={won(asset.escrow)} />
+        )}
+        <p className="caption-13 dim prose-tight" style={{ marginTop: 8 }}>
+          수익권 토큰은 배정 때만 만들어지고 발행 한도를 넘을 수 없어요. 전자등록기관이 토큰 수량과 장부의 발행 수량이 같은지
+          확인하고 그 결과를 체인에 남깁니다.
+        </p>
+      </Card>
+    </>
+  );
+}
+
+type Check = { state: "idle" | "running" | "match" | "mismatch" | "error"; computed?: string };
+
+function DocumentsCard({ asset }: { asset: AssetT }) {
+  const [checks, setChecks] = useState<Record<number, Check>>({});
+  const verify = async (doc: AssetDoc) => {
+    if (!doc.uri) return;
+    setChecks((c) => ({ ...c, [doc.kind]: { state: "running" } }));
+    try {
+      const res = await fetch(doc.uri, { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      // Hash the bytes exactly as served.
+      const computed = await sha256Hex(await res.arrayBuffer());
+      setChecks((c) => ({ ...c, [doc.kind]: { state: computed === doc.hash ? "match" : "mismatch", computed } }));
+    } catch {
+      setChecks((c) => ({ ...c, [doc.kind]: { state: "error" } }));
+    }
+  };
+  return (
+    <Card pad={16}>
+      <div style={{ padding: "0 4px 4px" }}>
+        <h3 className="heading">제출 서류</h3>
+        <p className="caption-13 dim" style={{ marginTop: 4 }}>
+          원문은 체인 밖에 두고 해시만 기록해요. 원문을 받아 해시를 다시 계산하면 바뀐 곳이 없는지 바로 확인할 수 있어요.
+        </p>
+      </div>
+      {asset.docs.length === 0 && <p className="label dim" style={{ padding: "8px 4px" }}>제출된 서류가 없어요.</p>}
+      {asset.docs.map((doc, i) => {
+        const check = checks[doc.kind] ?? { state: "idle" };
+        return (
+          <div key={doc.kind}>
+            <div className="doc-row">
+              <span className="doc-icon">
+                <Icon name="doc" size={18} stroke={1.9} />
+              </span>
+              <div className="grow min0">
+                <p className="row-title-15">{doc.name}</p>
+                <p className="caption dim mono ellipsis" title={doc.hash}>
+                  {shortHash(doc.hash)}
+                </p>
+                {check.state === "mismatch" && check.computed && (
+                  <p className="caption mono ellipsis" style={{ color: "var(--bad)" }}>계산값 {shortHash(check.computed)}</p>
+                )}
+              </div>
+              <div className="doc-actions">
+                {!doc.uri ? (
+                  <Chip text="원문 없음(데모)" />
+                ) : check.state === "match" ? (
+                  <Chip text="일치" tone="good" />
+                ) : check.state === "mismatch" ? (
+                  <Chip text="불일치" tone="bad" />
+                ) : check.state === "error" ? (
+                  <button className="pill pill-soft small" onClick={() => verify(doc)}>다시 시도</button>
+                ) : (
+                  <button className="pill pill-soft small" disabled={check.state === "running"} onClick={() => verify(doc)}>
+                    {check.state === "running" ? "계산 중" : "원문 대조"}
+                  </button>
+                )}
+                {doc.uri && (
+                  <a className="caption link-dim-plain" href={doc.uri} target="_blank" rel="noreferrer">
+                    원문
+                  </a>
+                )}
+              </div>
+            </div>
+            {i < asset.docs.length - 1 && <Hairline style={{ marginLeft: 52 }} />}
+          </div>
+        );
+      })}
     </Card>
   );
 }
@@ -398,13 +721,15 @@ function InfoSection({ asset }: { asset: AssetT }) {
       </Card>
       <Card>
         <h3 className="heading" style={{ marginBottom: 6 }}>발행 정보</h3>
-        <InfoRow label="발행 좌수" value={units(asset.totalUnits)} />
-        <InfoRow label="일반투자자 보유 한도" value={asset.retailCapUnits > 0 ? units(asset.retailCapUnits) : "없음"} />
+        <InfoRow label="발행 한도" value={units(asset.totalUnits)} />
+        <InfoRow label="발행된 좌수" value={units(asset.unitsSold)} />
+        <InfoRow label="최소 모집" value={units(asset.minUnits)} />
+        <InfoRow label="일반투자자 1인당 한도" value={asset.retailCapUnits > 0 ? units(asset.retailCapUnits) : "없음"} />
         <InfoRow label="누적 정산 수익" value={won(asset.totalRevenueSettled)} />
         <InfoRow label="발행인" value={asset.issuer} />
         <InfoRow label="검증기관" value={asset.verifier} />
         <InfoRow label="수익권 토큰" value="Token-2022 · 계좌 기본 동결" />
-        <InfoRow label="등록 서류 해시" value={`${asset.docHash.slice(0, 12)}…`} />
+        <InfoRow label="제출 서류" value={`${asset.docs.length}건 (발행 탭에서 대조)`} />
         <a className="link-brand" href={asset.explorer} target="_blank" rel="noreferrer" style={{ marginTop: 8 }}>
           솔라나에 기록된 내용 보기 <Icon name="arrowUpRight" size={14} stroke={2.4} />
         </a>

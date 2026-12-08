@@ -127,3 +127,45 @@ export function timeOfDay(ms: number): string {
   const d = new Date(ms);
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
 }
+
+// ----- issuance (offering periods, allocation, documents, CO2) -----
+
+const kstDayIndex = (unix: number) => Math.floor((unix + 9 * 3600) / 86_400);
+
+/** Time left until a deadline: "D-7", "오늘 마감", "12분 남음", "40초 남음", or "마감". */
+export function untilText(end: number, now: number): string {
+  const left = end - now;
+  if (left <= 0) return "마감";
+  if (left < 60) return `${left}초 남음`;
+  if (left < 3600) return `${Math.ceil(left / 60)}분 남음`;
+  const days = kstDayIndex(end) - kstDayIndex(now);
+  if (days <= 0) return "오늘 마감";
+  return `D-${days}`;
+}
+
+/** Subscription demand: "42%" up to the offered amount, "1.4:1" beyond it. */
+export function demandText(requested: number, total: number): string {
+  if (total <= 0) return "0%";
+  const ratio = requested / total;
+  if (ratio > 1) return `${ratio.toFixed(ratio >= 10 ? 0 : 1)}:1`;
+  return `${Math.floor(ratio * 100)}%`;
+}
+
+/** CO2 in kilograms, shown as tonnes from one tonne up. */
+export function co2Text(kg: number): string {
+  if (kg >= 1000) return `${(kg / 1000).toLocaleString("ko-KR", { maximumFractionDigits: 1 })} t`;
+  return `${Math.round(kg).toLocaleString("ko-KR")} kg`;
+}
+
+/** Emission factor stored on chain (grams per 1,000 metric units) in words. */
+export function co2FactorText(factor: number, unit: number): string {
+  if (unit === 0) return `전력 배출계수 ${(factor / 1000).toFixed(3)} kgCO₂/kWh`;
+  if (unit === 1) return `중유 배출계수 ${(factor / 1_000_000).toFixed(3)} tCO₂/t`;
+  return `배출계수 ${factor.toLocaleString("ko-KR")} g`;
+}
+
+export const shortHash = (hex: string): string => (hex.length > 16 ? `${hex.slice(0, 10)}…${hex.slice(-4)}` : hex);
+
+/** A date range of an offering: "12. 7. ~ 12. 14." */
+export const rangeText = (start: number, end: number): string =>
+  day(start) === day(end) ? `${day(start)} 하루` : `${day(start)} ~ ${day(end)}`;
