@@ -953,6 +953,10 @@ select {
   color: var(--bad);
   background: var(--bad-soft);
 }
+.tone-settled {
+  color: color-mix(in srgb, var(--good) 70%, var(--sub));
+  background: color-mix(in srgb, var(--good-soft) 55%, var(--sunken));
+}
 .tone-up {
   color: var(--up);
   background: var(--bad-soft);
@@ -2474,4 +2478,156 @@ select {
   background: var(--sunken);
   color: var(--dim);
   box-shadow: 0 0 0 0.5px var(--line);
+}
+
+/* ----- trading between holders ----- */
+
+.book-head,
+.book-row {
+  display: grid;
+  grid-template-columns: 1.25fr 0.9fr 1.1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+.book-head {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.book-head span:nth-child(2),
+.book-row .book-units {
+  text-align: right;
+}
+.book-head span:nth-child(3),
+.book-row .book-seller {
+  text-align: right;
+}
+.book-row {
+  width: 100%;
+  min-height: 50px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--ink);
+}
+.book-row:not(:disabled):hover {
+  background: var(--sunken);
+}
+.book-row:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.book-row.on {
+  background: var(--brand-soft);
+}
+.book-price {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.book-price strong {
+  font-size: 15.5px;
+  font-weight: 700;
+}
+.book-price small {
+  font-size: 12px;
+  font-weight: 600;
+}
+.book-units {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.book-seller {
+  font-size: 13.5px;
+  color: var(--sub);
+  min-width: 0;
+}
+.buy-book {
+  padding: 6px 16px 0;
+}
+.buy-book .book-row {
+  min-height: 44px;
+}
+.order-display.compact {
+  min-height: 110px;
+}
+.my-order {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--sunken);
+}
+.plain-list {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--sub);
+}
+.order-bar .glass-button:not(.prominent) {
+  flex: 0 0 auto;
+  min-width: 104px;
+}
+
+/* ----- verification rules and proofs ----- */
+
+.rule-row {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+}
+.rule-row + .rule-row {
+  border-top: 1px solid var(--line);
+}
+.rule-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.rule-row strong {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.rule-row p {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.proof-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.proof {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dim);
+  background: var(--sunken);
+}
+.proof.ok {
+  color: var(--good);
+  background: var(--good-soft);
+}
+.proof small {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.85;
 }

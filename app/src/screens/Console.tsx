@@ -1,8 +1,8 @@
 import { ReactNode, useState } from "react";
 import { templateList } from "../api";
-import { bps, clock, compactWon, count, dateTime, demandText, metric, period, rangeText, units as unitsText, untilText, won } from "../format";
+import { bps, clock, compactWon, count, dateTime, demandText, fullDay, metric, period, rangeText, units as unitsText, untilText, waitText, won } from "../format";
 import { Icon, IconName } from "../icons";
-import { AccountInfo, Asset, Status, settledReports, stageOf, supplyMatches } from "../model";
+import { AccountInfo, Asset, Status, attestedText, outstandingUnits, settledReports, stageOf, supplyMatches } from "../model";
 import { useStore } from "../store";
 import {
   ActivityRow,
@@ -106,7 +106,13 @@ function FlowCard({ asset }: { asset: Asset }) {
       active: stage !== "draft",
     },
   ];
-  const stages: { title: string; figure: string; tone: string; active: boolean }[] = stage !== "issued" ? issuance : [
+  const redeemed = [
+    { title: "정산", figure: `${settledReports(asset).length}건`, tone: "var(--brand)", active: true },
+    { title: "배당", figure: compactWon(paid), tone: "var(--up)", active: true },
+    { title: "상환", figure: compactWon(asset.redemptionAmount), tone: "var(--good)", active: true },
+    { title: "소각", figure: `${count(asset.unitsRetired)}좌`, tone: "var(--ink)", active: true },
+  ];
+  const stages: { title: string; figure: string; tone: string; active: boolean }[] = stage === "redeemed" ? redeemed : stage !== "issued" ? issuance : [
     { title: "제출", figure: `${asset.reports.length}건`, tone: "var(--sub)", active: false },
     {
       title: "대조",
@@ -174,8 +180,14 @@ function TaskRow({ title, detail, warn, children }: { title: string; detail: str
 const Footnote = ({ children }: { children: ReactNode }) => <p className="footnote">{children}</p>;
 
 function ReporterCard({ asset }: { asset: Asset }) {
-  const { act } = useStore();
+  const { act, request, show } = useStore();
   const issued = asset.status === 2;
+  // Changing a figure after the meter signed is meant to fail: show the refusal as the expected outcome.
+  const tamper = async () => {
+    const r = await request("process/submit", { assetId: asset.id, tamper: true });
+    if (r.ok) show(r.text, "warn", r.explorer);
+    else show(`예상대로 거부됐어요: ${r.error}`, "warn");
+  };
   return (
     <PartyCard icon="gauge" title="데이터 수집기" subtitle="설비 실적을 기간별로 제출">
       <div className="button-row">
@@ -183,11 +195,12 @@ function ReporterCard({ asset }: { asset: Asset }) {
           다음 실적 제출
         </AsyncButton>
         <AsyncButton disabled={!issued} onClick={() => act("process/submit", { assetId: asset.id, inflate: true })}>부풀린 실적 제출</AsyncButton>
+        <AsyncButton className="pill pill-danger" disabled={!issued} onClick={tamper}>값 바꿔 제출</AsyncButton>
       </div>
       {!issued && <Footnote>발행이 끝나 운용 중인 상품만 실적을 낼 수 있어요.</Footnote>}
       <Footnote>
-        원본 자료의 해시가 함께 기록돼요. 부풀린 값을 넣으면 다음 단계에서 어떻게 걸리는지 볼 수 있습니다. 아직 끝나지 않은 기간이나
-        이미 낸 기간은 프로그램이 받지 않아요.
+        계량기 키(데모)로 서명한 값과 원본 자료의 해시가 함께 기록돼요. 부풀린 값은 계량기가 서명했어도 다음 단계의 대조에서 걸리고,
+        서명한 뒤에 값을 바꾸면 프로그램이 아예 받지 않아요. 아직 끝나지 않은 기간이나 이미 낸 기간도 받지 않아요.
       </Footnote>
     </PartyCard>
   );
@@ -198,10 +211,14 @@ function VerifierCard({ asset }: { asset: Asset }) {
   const waiting = asset.reports.filter((r) => r.status === Status.submitted);
   const flagged = asset.reports.filter((r) => r.status === Status.flagged);
   return (
-    <PartyCard icon="seal" title="검증기관" subtitle="독립 자료로 계산한 기준값과 대조">
+    <PartyCard icon="seal" title="검증기관" subtitle={`${asset.verifiers.join(", ")} 중 ${asset.quorum}곳 확인`}>
       {waiting.length === 0 && flagged.length === 0 && <Footnote>대조를 기다리는 실적이 없어요.</Footnote>}
       {waiting.map((r) => (
-        <TaskRow key={r.index} title={period(r.start, r.end)} detail={`보고 ${metric(r.metric, asset.metricUnit)}`}>
+        <TaskRow
+          key={r.index}
+          title={period(r.start, r.end)}
+          detail={`보고 ${metric(r.metric, asset.metricUnit)} · 검증기관 ${attestedText(asset, r)}${r.meterSigned ? " · 계량기 서명 확인" : ""}`}
+        >
           <AsyncButton className="pill pill-brand" onClick={() => act("process/verify", { assetId: asset.id, index: r.index })}>
             대조
           </AsyncButton>
@@ -224,7 +241,11 @@ function VerifierCard({ asset }: { asset: Asset }) {
           </div>
         </TaskRow>
       ))}
-      <Footnote>편차가 {bps(asset.toleranceBps)}를 넘으면 프로그램이 정산을 막아요.</Footnote>
+      <Footnote>
+        대조를 누르면 {asset.verifiers.slice(0, asset.quorum).join("·")}가 각자 기준값을 계산해 서명해요. {asset.verifiers.length}곳 중{" "}
+        {asset.quorum}곳이 모이면 결과가 나오고, 편차가 {bps(asset.toleranceBps)}를 넘으면 정산이 막혀요. 고쳐 승인과 반려도 {asset.quorum}곳이
+        함께 서명해야 해요.
+      </Footnote>
     </PartyCard>
   );
 }
@@ -270,6 +291,7 @@ function IssuerCard({ asset, onCreated }: { asset: Asset; onCreated: () => void 
       {stage === "issued" && (
         <Footnote>통과하지 못한 기간은 정산할 수 없어요. 데모에서는 판매 대금이 들어온 것으로 보고 테스트 원화를 채웁니다.</Footnote>
       )}
+      {(stage === "issued" || stage === "redeemed") && <MaturityTasks asset={asset} />}
       <div>
         <button className="pill pill-soft with-icon" onClick={() => setCreating(true)}>
           <Icon name="plus" size={15} stroke={2.4} />새 상품 등록
@@ -280,11 +302,68 @@ function IssuerCard({ asset, onCreated }: { asset: Asset; onCreated: () => void 
   );
 }
 
+/** Maturity: pay the final amount to all units, then retire the tokens. */
+function MaturityTasks({ asset }: { asset: Asset }) {
+  const { act } = useStore();
+  const now = useNow();
+  const outstanding = outstandingUnits(asset);
+  const [perUnit, setPerUnit] = useState(5_000);
+  const matured = now >= asset.maturityAt;
+  if (asset.status === 4) {
+    return (
+      <>
+        <Hairline style={{ margin: "4px 0" }} />
+        <TaskRow
+          title="수익권 소각"
+          detail={`상환 ${won(asset.redemptionAmount)} · 소각 ${unitsText(asset.unitsRetired)} · 남은 ${unitsText(outstanding)}`}
+        >
+          <AsyncButton disabled={outstanding <= 0} onClick={() => act("process/retire", { assetId: asset.id })}>
+            {outstanding > 0 ? "소각" : "완료"}
+          </AsyncButton>
+        </TaskRow>
+        <Footnote>상환이 끝난 수익권은 소각해요. 소각해도 받을 배당은 그대로 남고, 토큰 총량은 0이 됩니다.</Footnote>
+      </>
+    );
+  }
+  return (
+    <>
+      <Hairline style={{ margin: "4px 0" }} />
+      <TaskRow
+        title="만기 상환"
+        detail={`만기 ${asset.maturityAt - now > 86_400 * 30 ? fullDay(asset.maturityAt) : dateTime(asset.maturityAt)} · 1좌당 ${won(perUnit)} × ${unitsText(outstanding)} = ${won(perUnit * outstanding)}`}
+        warn={matured}
+      >
+        <AsyncButton
+          className="pill pill-brand"
+          disabled={!matured}
+          onClick={() => act("process/redeem", { assetId: asset.id, amount: perUnit * outstanding })}
+        >
+          {matured ? "상환" : waitText(asset.maturityAt, now)}
+        </AsyncButton>
+      </TaskRow>
+      <div className="select-row">
+        <span>1좌당 상환금</span>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <strong className="num">{won(perUnit)}</strong>
+          <div className="stepper">
+            <button aria-label="줄이기" onClick={() => setPerUnit((v) => Math.max(0, v - 1_000))}>−</button>
+            <button aria-label="늘리기" onClick={() => setPerUnit((v) => Math.min(20_000, v + 1_000))}>+</button>
+          </div>
+        </div>
+      </div>
+      <Footnote>
+        만기가 되면 설비 잔존가치 같은 마지막 금액을 넣고, 보유 좌수대로 나눠요. 상환 뒤에는 실적 제출, 이전, 매매가 막힙니다.
+        {!matured && ` 만기 전에는 프로그램이 받지 않아요(${fullDay(asset.maturityAt)}).`}
+      </Footnote>
+    </>
+  );
+}
+
 /** Plays the registrar: reviews filings before an offering opens, and checks token supply against the register. */
 function RegistrarCard({ assets, onSelect }: { assets: Asset[]; onSelect: (id: number) => void }) {
   const { act } = useStore();
   const drafts = assets.filter((a) => a.status === 0);
-  const issued = assets.filter((a) => a.status === 2);
+  const issued = assets.filter((a) => a.status === 2 || a.status === 4);
   return (
     <PartyCard icon="stamp" title="전자등록기관" subtitle="발행 심사와 총량 대사">
       <strong className="row-title-15">발행 심사</strong>
@@ -312,7 +391,7 @@ function RegistrarCard({ assets, onSelect }: { assets: Asset[]; onSelect: (id: n
           key={a.id}
           title={a.name}
           warn={!supplyMatches(a)}
-          detail={`장부 ${count(a.unitsSold)}좌 · 토큰 ${a.mintSupply == null ? "-" : count(a.mintSupply)}좌 · ${
+          detail={`장부 ${count(outstandingUnits(a))}좌${a.unitsRetired > 0 ? `(소각 ${count(a.unitsRetired)} 제외)` : ""} · 토큰 ${a.mintSupply == null ? "-" : count(a.mintSupply)}좌 · ${
             a.supplyChecks > 0 ? `마지막 확인 ${clock(a.supplyCheckedAt)}` : "확인 기록 없음"
           }`}
         >
@@ -327,6 +406,11 @@ function RegistrarCard({ assets, onSelect }: { assets: Asset[]; onSelect: (id: n
   );
 }
 
+const maturities = [
+  { label: "마감 10분 뒤 (데모)", minutes: 10 },
+  { label: "20년", minutes: 20 * 365 * 24 * 60 },
+];
+
 const periods = [
   { label: "3분 (데모)", minutes: 3 },
   { label: "1일", minutes: 1_440 },
@@ -337,6 +421,7 @@ function NewAssetSheet({ onClose, onCreated }: { onClose: () => void; onCreated:
   const { act } = useStore();
   const [templateId, setTemplateId] = useState(0);
   const [minutes, setMinutes] = useState(3);
+  const [maturityMinutes, setMaturityMinutes] = useState(10);
   const [name, setName] = useState(templateList[0]?.name ?? "");
   const [totalUnits, setTotalUnits] = useState(templateList[0]?.totalUnits ?? 36_000);
   const pick = (id: number) => {
@@ -378,8 +463,16 @@ function NewAssetSheet({ onClose, onCreated }: { onClose: () => void; onCreated:
             </button>
           ))}
         </div>
+        <p className="label-medium sub" style={{ marginTop: 16 }}>만기</p>
+        <div className="segmented wide" style={{ marginTop: 8 }}>
+          {maturities.map((m) => (
+            <button key={m.minutes} className={maturityMinutes === m.minutes ? "on" : ""} onClick={() => setMaturityMinutes(m.minutes)}>
+              {m.label}
+            </button>
+          ))}
+        </div>
         <p className="caption dim prose-tight" style={{ marginTop: 10 }}>
-          1좌 10,000원, 최소 모집 60%. 증권신고서, 투자설명서, 실사 보고서, 계약서의 해시를 기록하고 수익권 토큰을 만들 준비를
+          1좌 10,000원, 최소 모집 60%. 검증기관 3곳 중 2곳 확인, 계량기 키는 데모용으로 만들어요. 증권신고서, 투자설명서, 실사 보고서, 계약서의 해시를 기록하고 수익권 토큰을 만들 준비를
           해요. 등록하면 전자등록기관의 발행 심사를 기다립니다. 청약 기간은 등록한 때부터 계산되니, 3분으로 등록했다면 바로 심사
           승인을 눌러 주세요.
         </p>
@@ -387,7 +480,7 @@ function NewAssetSheet({ onClose, onCreated }: { onClose: () => void; onCreated:
           className="fill-button"
           disabled={!name.trim()}
           onClick={async () => {
-            if (await act("process/new-asset", { template: templateId, name, totalUnits, minutes })) {
+            if (await act("process/new-asset", { template: templateId, name, totalUnits, minutes, maturityMinutes })) {
               onCreated();
               onClose();
             }

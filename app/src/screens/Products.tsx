@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { assetTypeName, compactWon, cycle, day, units, yieldText } from "../format";
+import { assetTypeName, compactWon, cycle, day, units, yieldText, won } from "../format";
 import { Asset, Stage, stageOf, stageOrder } from "../model";
 import { go, useStore } from "../store";
 import { Card, Chip, DemandBar, Hairline, LoadingOrError, Screen, StageChip, Thumb, TopBar, demandLabel, useNow } from "../ui";
@@ -100,8 +100,13 @@ function ProductRow({ asset, held, now }: { asset: Asset; held: number; now: num
             </p>
             <p className="caption sub num" style={{ marginTop: 4 }}>
               발행 {units(asset.unitsSold)}
+              {asset.listings.length > 0 && ` · 매도 호가 ${won(asset.listings[0].price)}`}
             </p>
           </>
+        ) : stage === "redeemed" ? (
+          <p className="caption sub num" style={{ marginTop: 5 }}>
+            {day(asset.redeemedAt)} 만기 상환 · {compactWon(asset.redemptionAmount)} 배분
+          </p>
         ) : stage === "draft" ? (
           <p className="caption sub num" style={{ marginTop: 5 }}>
             발행 심사 중 · 모집 {compactWon(asset.totalUnits * asset.unitPrice)} · 서류 {asset.docs.length}건

@@ -82,12 +82,14 @@ function IntroPanel() {
   const { state, switchAccount } = useStore();
   const programId = state?.programId ?? config.programId;
   const firstOffer = state?.assets.find((a) => a.open);
+  const traded = state?.assets.find((a) => a.status === 2 && a.listings.length > 0);
   const tour: [string, () => void][] = [
     ["청약 중인 상품에 청약하고 서류 원문 대조해 보기", () => go(firstOffer ? `/asset/${firstOffer.id}` : "/products")],
-    ["데모 콘솔에서 새 상품 등록, 전자등록기관 심사 승인", () => go("/more/console")],
-    ["3분 청약이 끝나면 마감·배정과 환불 보기", () => go("/more/console")],
-    ["운용 중인 상품의 실적 제출, 대조, 부풀린 실적 보류", () => go("/more/console")],
-    ["홈에서 쌓인 배당 받기", () => goTab("/")],
+    ["운용 중인 상품을 다른 보유자에게서 매수하기", () => go(traded ? `/asset/${traded.id}?tab=market` : "/products")],
+    ["데모 콘솔에서 새 상품 등록, 심사 승인, 마감·배정", () => go("/more/console")],
+    ["실적 제출과 대조(검증기관 2곳), 부풀린 실적 보류", () => go("/more/console")],
+    ["값 바꿔 제출하면 계량기 서명이 맞지 않아 거부되는지 보기", () => go("/more/console")],
+    ["만기가 된 상품의 상환과 수익권 소각", () => go("/more/console")],
     ["박서준 계좌로 바꿔 청약이 거부되는지 보기", () => switchAccount("investorD")],
   ];
   return (

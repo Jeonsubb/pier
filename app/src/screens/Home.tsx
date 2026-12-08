@@ -160,6 +160,7 @@ export function HoldingRow({ asset, holding, onClick }: { asset: Asset; holding:
         <p className="row-sub num baseline-row" style={{ gap: 6 }}>
           <span>{units(holding.units)}</span>
           {holding.locked > 0 && <Chip text={`처분제한 ${count(holding.locked)}좌`} tone="warn" />}
+          {(holding.listed ?? 0) > 0 && <Chip text={`매도 주문 ${count(holding.listed)}좌`} tone="brand" />}
         </p>
       </div>
       <div className="align-end">
@@ -257,7 +258,7 @@ export function CompactRow({ asset }: { asset: Asset }) {
         <p className="baseline-row" style={{ marginTop: 3, gap: 6 }}>
           <StageChip asset={asset} />
           <span className="caption dim num">
-            {stage === "issued" ? `발행 ${units(asset.unitsSold)}` : `모집 ${compactWon(asset.totalUnits * asset.unitPrice)}`}
+            {stage === "issued" || stage === "redeemed" ? `발행 ${units(asset.unitsSold)}` : `모집 ${compactWon(asset.totalUnits * asset.unitPrice)}`}
           </span>
         </p>
       </div>
@@ -267,7 +268,7 @@ export function CompactRow({ asset }: { asset: Asset }) {
             {yieldText(asset.annualYield)}
           </p>
         ) : (
-          <p className="caption dim">{stage === "draft" ? "심사 중" : stage === "cancelled" ? "전액 환불" : ""}</p>
+          <p className="caption dim">{stage === "draft" ? "심사 중" : stage === "cancelled" ? "전액 환불" : stage === "redeemed" ? "만기 상환" : ""}</p>
         )}
       </div>
     </div>

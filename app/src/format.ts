@@ -169,3 +169,26 @@ export const shortHash = (hex: string): string => (hex.length > 16 ? `${hex.slic
 /** A date range of an offering: "12. 7. ~ 12. 14." */
 export const rangeText = (start: number, end: number): string =>
   day(start) === day(end) ? `${day(start)} 하루` : `${day(start)} ~ ${day(end)}`;
+
+/** Signed percentage for price changes: "+3.0%", "-2.0%", "0%". */
+export function changeText(ratio: number): string {
+  const v = Math.round(ratio * 1000) / 10;
+  if (v === 0) return "0%";
+  return `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
+}
+
+/** Time left until a moment, as a countdown for buttons: "10분 후", "D-3". */
+export function waitText(at: number, now: number): string {
+  const left = at - now;
+  if (left <= 0) return "지금";
+  if (left < 60) return `${left}초 후`;
+  if (left < 3600) return `${Math.ceil(left / 60)}분 후`;
+  if (left < 86_400) return `${Math.ceil(left / 3600)}시간 후`;
+  return `D-${Math.ceil(left / 86_400)}`;
+}
+
+/** Date with the year, for far-off dates such as maturity: "2046. 12. 8." */
+export function fullDay(unixSeconds: number): string {
+  if (!unixSeconds) return "-";
+  return new Date(unixSeconds * 1000).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "numeric", day: "numeric" });
+}

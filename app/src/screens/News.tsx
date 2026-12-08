@@ -1,4 +1,4 @@
-import { count, dayHeading, demandText, untilText } from "../format";
+import { count, dayHeading, demandText, untilText, day, compactWon } from "../format";
 import { Icon } from "../icons";
 import { Activity, Asset, pendingCount, settledReports, stageOf, stageOrder } from "../model";
 import { go, useStore } from "../store";
@@ -60,6 +60,14 @@ export function PipelineCard({ asset, compact }: { asset: Asset; compact?: boole
       { label: "확인 필요", value: String(asset.waiting.flagged), tone: asset.waiting.flagged > 0 ? "var(--warn)" : undefined },
       { label: "정산 대기", value: String(asset.waiting.verified), tone: asset.waiting.verified > 0 ? "var(--good)" : undefined },
       { label: "정산 완료", value: String(settledReports(asset).length), tone: "var(--brand)" },
+    ];
+  } else if (stage === "redeemed") {
+    subtitle = `${day(asset.redeemedAt)} 만기 상환을 마쳤어요`;
+    cells = [
+      { label: "정산 완료", value: String(settledReports(asset).length), tone: "var(--brand)" },
+      { label: "상환금", value: asset.redemptionAmount >= 10_000 ? `${count(Math.round(asset.redemptionAmount / 10_000))}만원` : `${count(asset.redemptionAmount)}원`, tone: "var(--good)" },
+      { label: "소각", value: `${count(asset.unitsRetired)}좌`, tone: "var(--ink)" },
+      { label: "남은 수량", value: `${count(Math.max(0, asset.unitsSold - asset.unitsRetired))}좌` },
     ];
   } else if (stage === "draft") {
     subtitle = "발행 심사를 기다리고 있어요";

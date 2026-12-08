@@ -220,6 +220,8 @@ export function stageText(asset: Asset, now: number): { text: string; tone: Tone
       return { text: "마감·배정 대기", tone: "warn", stage };
     case "issued":
       return { text: "운용 중", tone: "good", stage };
+    case "redeemed":
+      return { text: "상환 완료", tone: "settled", stage };
     default:
       return { text: "발행 취소", tone: "bad", stage };
   }
@@ -264,7 +266,7 @@ export const demandLabel = (asset: Asset) =>
 
 // ----- small pieces -----
 
-export type Tone = "neutral" | "brand" | "good" | "warn" | "bad";
+export type Tone = "neutral" | "brand" | "good" | "warn" | "bad" | "settled";
 
 export const Chip = ({ text, tone = "neutral" }: { text: string; tone?: Tone }) => (
   <span className={`chip tone-${tone}`}>{text}</span>
@@ -413,7 +415,18 @@ function activityStyle(item: Activity): [IconName, string] {
     case "SubmitReport":
       return ["doc", "neutral"];
     case "VerifyReport":
+      if (/\(\d\/\d\)/.test(item.text)) return ["seal", "neutral"];
       return item.text.includes("보류") ? ["warning", "warn"] : ["seal", "good"];
+    case "ListUnits":
+      return ["tag", "brand"];
+    case "CancelListing":
+      return ["tag", "neutral"];
+    case "BuyListing":
+      return ["swap", "brand"];
+    case "RedeemAsset":
+      return ["calendarCheck", "good"];
+    case "RetireUnits":
+      return ["flame", "neutral"];
     case "ResolveReport":
       return item.text.includes("반려") ? ["xseal", "bad"] : ["seal", "good"];
     case "SettleReport":
@@ -448,6 +461,12 @@ function activityStyle(item: Activity): [IconName, string] {
 export function ActivityRow({ item, personal }: { item: Activity; personal?: boolean }) {
   const { state } = useStore();
   const [icon, tone] = activityStyle(item);
+  // A trade is income for the seller and spending for the buyer.
+  let amount = item.amount;
+  if (personal && item.kind === "BuyListing" && amount != null && state) {
+    const buyer = item.text.split("→ ")[1]?.split(",")[0]?.trim();
+    if (buyer === state.account.label) amount = -Math.abs(amount);
+  }
   // Report events only name the period, so say which product they are about.
   const product =
     item.kind?.endsWith("Report") && item.assetAddress
@@ -469,10 +488,10 @@ export function ActivityRow({ item, personal }: { item: Activity; personal?: boo
           </a>
         </small>
       </div>
-      {personal && item.amount != null && (
-        <strong className="num activity-amount" style={{ color: item.amount >= 0 ? "var(--up)" : "var(--ink)" }}>
-          {item.amount >= 0 ? "+" : "-"}
-          {won(Math.abs(item.amount))}
+      {personal && amount != null && (
+        <strong className="num activity-amount" style={{ color: amount >= 0 ? "var(--up)" : "var(--ink)" }}>
+          {amount >= 0 ? "+" : "-"}
+          {won(Math.abs(amount))}
         </strong>
       )}
     </div>

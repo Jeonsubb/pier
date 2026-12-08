@@ -21,6 +21,8 @@ import {
   splitRoleName,
   units,
   untilText,
+  fullDay,
+  waitText,
   won,
   yieldText,
 } from "../format";
@@ -33,7 +35,11 @@ import {
   Stage,
   Status,
   allocRatio,
+  attestedText,
   earned,
+  freeUnits,
+  outstandingUnits,
+  shortWallet,
   myCo2Kg,
   perUnit,
   photoOf,
@@ -64,12 +70,13 @@ import {
   stageText,
   useNow,
 } from "../ui";
-import { OrderFlow, TransferSheet } from "./Order";
+import { BuyFlow, ListingRow, OrderFlow, SellSheet, TransferSheet } from "./Order";
 
 const allSections = [
   { key: "performance", label: "실적" },
   { key: "payouts", label: "배당" },
   { key: "verification", label: "검증" },
+  { key: "market", label: "매매" },
   { key: "issuance", label: "발행" },
   { key: "info", label: "정보" },
 ] as const;
@@ -77,7 +84,11 @@ type SectionKey = (typeof allSections)[number]["key"];
 
 /** Before issuance there is no performance to show, so only the issuance and the terms. */
 const sectionsFor = (stage: Stage) =>
-  stage === "issued" ? allSections : allSections.filter((s) => s.key === "issuance" || s.key === "info");
+  stage === "issued"
+    ? allSections
+    : stage === "redeemed"
+      ? allSections.filter((s) => s.key !== "market")
+      : allSections.filter((s) => s.key === "issuance" || s.key === "info");
 
 export function AssetScreen({ id, initial }: { id: number; initial?: string | null }) {
   const { state, asset: find, holding: findHolding } = useStore();
@@ -88,6 +99,8 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
   const [scrolled, setScrolled] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [transferring, setTransferring] = useState(false);
+  const [buying, setBuying] = useState<{ seller?: string } | null>(null);
+  const [selling, setSelling] = useState(false);
   const [reportIndex, setReportIndex] = useState<number | null>(null);
 
   const asset = find(id);
@@ -113,6 +126,9 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
   const stage = stageOf(asset, now);
   const label = stageText(asset, now);
   const sections = sectionsFor(stage);
+  const me = state.account.wallet;
+  const othersListings = asset.listings.filter((l) => l.seller !== me);
+  const canSell = held > 0 && freeUnits(holding) > 0;
   const section: SectionKey = sections.some((s) => s.key === chosen) ? chosen! : sections[0].key;
 
   return (
@@ -150,6 +166,15 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
           {section === "performance" && <PerformanceSection asset={asset} />}
           {section === "payouts" && <PayoutSection asset={asset} holding={holding} />}
           {section === "verification" && <VerificationSection asset={asset} held={held} onSelect={setReportIndex} />}
+          {section === "market" && (
+            <MarketSection
+              asset={asset}
+              holding={holding}
+              onBuy={(seller) => setBuying({ seller })}
+              onSell={() => setSelling(true)}
+              onTransfer={() => setTransferring(true)}
+            />
+          )}
           {section === "issuance" && <IssuanceSection asset={asset} stage={stage} now={now} />}
           {section === "info" && <InfoSection asset={asset} />}
         </div>
@@ -159,10 +184,24 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
           <button className="glass-button prominent" data-testid="order-open" onClick={() => setOrdering(true)}>
             청약하기
           </button>
-        ) : stage === "issued" && held > 0 ? (
-          <button className="glass-button prominent" data-testid="transfer-open" onClick={() => setTransferring(true)}>
-            보유자 간 이전
-          </button>
+        ) : stage === "issued" && (othersListings.length > 0 || held > 0) ? (
+          <>
+            {held > 0 && (
+              <button
+                className={`glass-button ${othersListings.length > 0 ? "" : "prominent"}`}
+                data-testid="sell-open"
+                disabled={!canSell}
+                onClick={() => setSelling(true)}
+              >
+                매도
+              </button>
+            )}
+            {othersListings.length > 0 && (
+              <button className="glass-button prominent" data-testid="buy-open" onClick={() => setBuying({})}>
+                매수 · {won(othersListings[0].price)}
+              </button>
+            )}
+          </>
         ) : (
           <button className="glass-button prominent" data-testid="order-open" disabled>
             {stage === "closing"
@@ -173,13 +212,19 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
                   ? `${dateTime(asset.offeringStart)}부터 청약`
                   : stage === "cancelled"
                     ? "발행이 취소된 상품이에요"
-                    : "청약이 끝난 상품이에요"}
+                    : stage === "redeemed"
+                      ? "상환이 끝난 상품이에요"
+                      : stage === "issued"
+                        ? "지금은 나온 매도 주문이 없어요"
+                        : "청약이 끝난 상품이에요"}
           </button>
         )}
       </div>
       {ordering && <OrderFlow asset={asset} onClose={() => setOrdering(false)} />}
       {transferring && <TransferSheet asset={asset} held={held} locked={locked} onClose={() => setTransferring(false)} />}
       {reportIndex != null && <ReportSheet asset={asset} index={reportIndex} onClose={() => setReportIndex(null)} />}
+      {buying && <BuyFlow asset={asset} seller={buying.seller} onClose={() => setBuying(null)} />}
+      {selling && <SellSheet asset={asset} onClose={() => setSelling(false)} />}
     </div>
   );
 }
@@ -193,6 +238,31 @@ function Summary({ asset, held, stage, now }: { asset: AssetT; held: number; sta
       <p className="label dim" style={{ marginTop: 3 }}>{asset.location}</p>
     </>
   );
+  if (stage === "redeemed") {
+    const perUnitFinal = asset.unitsSold > 0 ? asset.redemptionAmount / asset.unitsSold : 0;
+    return (
+      <Card>
+        {head}
+        <p className="baseline-row" style={{ marginTop: 14, gap: 8 }}>
+          <span className="amount-xxl num" style={{ color: "var(--good)" }}>상환 완료</span>
+        </p>
+        <p className="caption dim" style={{ marginTop: 3 }}>
+          만기에 마지막 금액을 보유 좌수대로 나눠 드렸어요. 받을 배당은 홈과 내 자산에서 받을 수 있어요.
+        </p>
+        <div className="tile-grid" style={{ marginTop: 16 }}>
+          <StatTile label="만기 상환금" value={compactWon(asset.redemptionAmount)} />
+          <StatTile label="1좌당" value={won(Math.round(perUnitFinal))} />
+          <StatTile label="누적 투자자 몫" value={compactWon(asset.totalToInvestors)} />
+          <StatTile label="소각" value={units(asset.unitsRetired)} />
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <InfoRow label="발행일" value={asset.issuedAt ? day(asset.issuedAt) : "-"} />
+          <InfoRow label="상환일" value={asset.redeemedAt ? dateTime(asset.redeemedAt) : "-"} />
+          <InfoRow label="남은 수익권" value={units(outstandingUnits(asset))} />
+        </div>
+      </Card>
+    );
+  }
   if (stage === "issued") {
     const alloc = allocRatio(asset);
     return (
@@ -225,6 +295,7 @@ function Summary({ asset, held, stage, now }: { asset: AssetT; held: number; sta
             label="배정"
             value={alloc == null ? "-" : alloc >= 1 ? "청약 전량 배정" : `안분배정 ${Math.round(alloc * 1000) / 10}%`}
           />
+          <InfoRow label="만기" value={fullDay(asset.maturityAt)} />
         </div>
       </Card>
     );
@@ -453,6 +524,30 @@ function VerificationSection({ asset, held, onSelect }: { asset: AssetT; held: n
   return (
     <>
     <Card>
+      <h3 className="heading" style={{ marginBottom: 6 }}>실적을 받는 규칙</h3>
+      <div className="rule-row">
+        <span className="rule-icon"><Icon name="key" size={17} stroke={2} /></span>
+        <div className="grow min0">
+          <strong>계량기 서명</strong>
+          <p>설비 계량기의 키({shortWallet(asset.meter)})로 서명한 값만 받아요. 서명 뒤에 값이 바뀌면 거부돼요.</p>
+        </div>
+      </div>
+      <div className="rule-row">
+        <span className="rule-icon"><Icon name="seal" size={17} stroke={2} /></span>
+        <div className="grow min0">
+          <strong>검증기관 {asset.verifiers.length}곳 중 {asset.quorum}곳 확인</strong>
+          <p>{asset.verifiers.join(", ")}이 각자 기준값을 계산해요. {asset.quorum}곳이 모여야 결과가 나오고, 고쳐 승인도 {asset.quorum}곳이 함께 서명해야 해요.</p>
+        </div>
+      </div>
+      <div className="rule-row">
+        <span className="rule-icon"><Icon name="gauge" size={17} stroke={2} /></span>
+        <div className="grow min0">
+          <strong>허용 편차 {bps(asset.toleranceBps)}</strong>
+          <p>보고값이 기준값과 이보다 크게 다르면 정산이 자동으로 막혀요.</p>
+        </div>
+      </div>
+    </Card>
+    <Card>
       <div className="row-between">
         <div className="figure">
           <span className="caption dim">검증된 탄소감축량</span>
@@ -490,11 +585,115 @@ function VerificationSection({ asset, held, onSelect }: { asset: AssetT; held: n
               )}
             </p>
             <Steps report={r} />
+            <div className="proof-row">
+              <span className={`proof ${r.meterSigned ? "ok" : ""}`}>
+                <Icon name="key" size={12} stroke={2.4} />
+                {r.meterSigned ? "계량기 서명 확인" : "서명 기록 없음"}
+              </span>
+              <span
+                className={`proof ${(r.attestations?.length ?? 0) >= asset.quorum ? "ok" : ""}`}
+                title={(r.attestations ?? []).map((a) => `${a.verifier} ${metric(a.reference, asset.metricUnit)}`).join(" · ") || "아직 대조 전"}
+              >
+                <Icon name="seal" size={12} stroke={2.2} />
+                검증기관 {attestedText(asset, r)} 확인
+                {(r.attestations?.length ?? 0) > 0 && <small> · {(r.attestations ?? []).map((a) => a.verifier.replace("검증기관 ", "")).join("·")}</small>}
+              </span>
+            </div>
           </div>
           {i < list.length - 1 && <Hairline />}
         </div>
       ))}
     </Card>
+    </>
+  );
+}
+
+// ----- trading -----
+
+function MarketSection({
+  asset,
+  holding,
+  onBuy,
+  onSell,
+  onTransfer,
+}: {
+  asset: AssetT;
+  holding?: Holding;
+  onBuy: (seller?: string) => void;
+  onSell: () => void;
+  onTransfer: () => void;
+}) {
+  const { state, act } = useStore();
+  const me = state?.account.wallet;
+  const mine = asset.listings.find((l) => l.seller === me);
+  const held = holding?.units ?? 0;
+  const free = freeUnits(holding);
+  const best = asset.listings.find((l) => l.seller !== me);
+  const supply = asset.listings.reduce((s, l) => s + l.units, 0);
+  return (
+    <>
+      <Card pad={16}>
+        <div className="row-between" style={{ padding: "0 4px 8px" }}>
+          <h3 className="heading">매도 호가</h3>
+          <span className="caption dim num">발행가 {won(asset.unitPrice)}</span>
+        </div>
+        <div className="book-head caption dim">
+          <span>1좌 가격</span>
+          <span>수량</span>
+          <span>파는 사람</span>
+        </div>
+        {asset.listings.length === 0 && <p className="label dim" style={{ padding: "10px 4px" }}>지금은 나온 매도 주문이 없어요.</p>}
+        {asset.listings.map((l) => (
+          <ListingRow key={l.seller} asset={asset} listing={l} mine={l.seller === me} onClick={l.seller === me ? undefined : () => onBuy(l.seller)} />
+        ))}
+        {asset.listings.length > 0 && (
+          <p className="caption dim num" style={{ padding: "10px 4px 0" }}>
+            {asset.listings.length}건 · 모두 {units(supply)}
+            {best && ` · 최저 ${won(best.price)}`}
+          </p>
+        )}
+      </Card>
+      {held > 0 && (
+        <Card>
+          <div className="row-between">
+            <h3 className="heading">내 주문</h3>
+            <span className="caption dim num">
+              보유 {units(held)} · 팔 수 있는 {units(free)}
+            </span>
+          </div>
+          {mine ? (
+            <div className="my-order">
+              <div className="grow">
+                <p className="row-title-15 num">
+                  {units(mine.units)} · 1좌 {won(mine.price)}
+                </p>
+                <p className="caption dim num">다 팔리면 {won(mine.units * mine.price)} · {clock(mine.updatedAt)} 주문</p>
+              </div>
+              <AsyncButton className="pill pill-soft" onClick={() => act("cancel-listing", { assetId: asset.id })}>
+                주문 취소
+              </AsyncButton>
+            </div>
+          ) : (
+            <p className="label dim" style={{ marginTop: 8 }}>걸어 둔 매도 주문이 없어요.</p>
+          )}
+          <div className="button-row" style={{ marginTop: 12 }}>
+            <button className="pill pill-brand" disabled={free <= 0} onClick={onSell}>
+              {mine ? "주문 더 내기" : "매도 주문"}
+            </button>
+            <button className="pill pill-soft" onClick={onTransfer}>
+              보유자 간 이전
+            </button>
+          </div>
+        </Card>
+      )}
+      <Card>
+        <h3 className="heading">매매는 이렇게 이뤄져요</h3>
+        <ul className="plain-list">
+          <li>대금과 수익권이 한 거래에서 함께 이동해요. 하나라도 실패하면 둘 다 취소돼요.</li>
+          <li>사는 사람의 보유 자격과 일반투자자 1인당 한도({units(asset.retailCapUnits)})를 프로그램이 확인해요.</li>
+          <li>주문에 건 수량과 처분제한이 걸린 수량은 다른 곳으로 옮길 수 없어요.</li>
+        </ul>
+      </Card>
     </>
   );
 }
@@ -530,22 +729,32 @@ function IssuanceSection({ asset, stage, now }: { asset: AssetT; stage: Stage; n
       detail:
         stage === "cancelled"
           ? `최소 모집 ${units(asset.minUnits)} 미달로 발행 취소, 청약금 전액 환불`
-          : stage === "issued"
+          : stage === "issued" || stage === "redeemed"
             ? `${dateTime(asset.issuedAt)} · ${alloc != null && alloc < 1 ? `안분배정 ${Math.round(alloc * 1000) / 10}%, 초과 청약금 환불` : "청약 전량 배정"} · ${units(asset.unitsSold)} 발행`
             : stage === "closing"
               ? "청약 기간 종료, 마감 처리 대기"
               : `${dateTime(asset.offeringEnd)} 마감 예정 · 최소 ${units(asset.minUnits)}`,
-      state: stage === "cancelled" ? "stop" : stage === "issued" ? "done" : stage === "closing" ? "now" : "todo",
+      state: stage === "cancelled" ? "stop" : stage === "issued" || stage === "redeemed" ? "done" : stage === "closing" ? "now" : "todo",
     },
     {
       title: "운용",
       detail:
-        stage === "issued"
+        stage === "issued" || stage === "redeemed"
           ? `실적 ${asset.reports.length}건 제출, ${settledCount}건 정산`
           : stage === "cancelled"
             ? "발행되지 않아 운용하지 않아요"
             : "발행 뒤 실적 검증과 배당이 시작돼요",
-      state: stage === "issued" ? "now" : stage === "cancelled" ? "stop" : "todo",
+      state: stage === "issued" ? "now" : stage === "redeemed" ? "done" : stage === "cancelled" ? "stop" : "todo",
+    },
+    {
+      title: "만기 상환",
+      detail:
+        stage === "redeemed"
+          ? `${dateTime(asset.redeemedAt)} · ${won(asset.redemptionAmount)}을 보유 좌수대로 배분 · ${units(asset.unitsRetired)} 소각`
+          : stage === "cancelled"
+            ? "발행되지 않았어요"
+            : `${fullDay(asset.maturityAt)} 만기 · 마지막 금액을 나누고 수익권을 소각해요`,
+      state: stage === "redeemed" ? "done" : stage === "cancelled" ? "stop" : "todo",
     },
   ];
   return (
@@ -575,9 +784,11 @@ function IssuanceSection({ asset, stage, now }: { asset: AssetT; stage: Stage; n
       <DocumentsCard asset={asset} />
       <Card>
         <h3 className="heading" style={{ marginBottom: 6 }}>총량 대사</h3>
-        {stage === "issued" ? (
+        {stage === "issued" || stage === "redeemed" ? (
           <>
             <InfoRow label="장부의 발행 수량" value={units(asset.unitsSold)} />
+            {asset.unitsRetired > 0 && <InfoRow label="만기 소각" value={units(asset.unitsRetired)} />}
+            {asset.unitsRetired > 0 && <InfoRow label="남은 수량" value={units(outstandingUnits(asset))} />}
             <InfoRow label="체인의 토큰 총량" value={asset.mintSupply == null ? "읽지 못함" : units(asset.mintSupply)} />
             <div className="row-between" style={{ padding: "7px 0" }}>
               <span className="info-label">결과</span>
@@ -727,7 +938,9 @@ function InfoSection({ asset }: { asset: AssetT }) {
         <InfoRow label="일반투자자 1인당 한도" value={asset.retailCapUnits > 0 ? units(asset.retailCapUnits) : "없음"} />
         <InfoRow label="누적 정산 수익" value={won(asset.totalRevenueSettled)} />
         <InfoRow label="발행인" value={asset.issuer} />
-        <InfoRow label="검증기관" value={`${(asset as any).verifiers?.join(", ") ?? ""} (${(asset as any).quorum ?? 1}곳 이상 확인)`} />
+        <InfoRow label="검증기관" value={`${asset.verifiers.join(", ")} 중 ${asset.quorum}곳 확인`} />
+        <InfoRow label="계량기 키" value={<span className="mono">{shortWallet(asset.meter)}</span>} />
+        <InfoRow label="만기" value={fullDay(asset.maturityAt)} />
         <InfoRow label="수익권 토큰" value="Token-2022 · 계좌 기본 동결" />
         <InfoRow label="제출 서류" value={`${asset.docs.length}건 (발행 탭에서 대조)`} />
         <a className="link-brand" href={asset.explorer} target="_blank" rel="noreferrer" style={{ marginTop: 8 }}>
@@ -777,6 +990,11 @@ function ReportSheet({ asset, index, onClose }: { asset: AssetT; index: number; 
                 color={report.deviationBps > asset.toleranceBps ? "var(--warn)" : undefined}
               />
             )}
+            <InfoRow label="계량기 서명" value={report.meterSigned ? "확인됨" : "기록 없음"} color={report.meterSigned ? "var(--good)" : undefined} />
+            <InfoRow label="검증기관 확인" value={`${attestedText(asset, report)} (${asset.quorum}곳 필요)`} />
+            {(report.attestations ?? []).map((a) => (
+              <InfoRow key={a.verifier} label={`· ${a.verifier}`} value={`기준 ${metric(a.reference, asset.metricUnit)}`} />
+            ))}
             <InfoRow label="수익" value={won(report.revenue)} />
             <InfoRow label="투자자 몫" value={report.status === Status.settled ? won(report.investorAmount) : "정산 전"} />
             <InfoRow label="제출" value={clock(report.submittedAt)} />

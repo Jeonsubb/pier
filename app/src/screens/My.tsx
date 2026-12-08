@@ -10,6 +10,7 @@ const historyFilters = [
   { label: "전체", match: () => true },
   { label: "청약", match: (a: Activity) => a.kind === "Subscribe" || a.kind === "SettleSubscription" },
   { label: "배당", match: (a: Activity) => a.kind === "Claim" },
+  { label: "매매", match: (a: Activity) => a.kind === "BuyListing" || a.kind === "ListUnits" || a.kind === "CancelListing" },
   { label: "이전", match: (a: Activity) => a.kind === "TransferUnits" || a.kind === "ForceTransfer" },
 ];
 
@@ -37,6 +38,9 @@ export function My() {
     return sum + (asset ? myCo2Kg(asset, h.units) : 0);
   }, 0);
   const total = Math.max(1, slices.reduce((s, x) => s + x.value, 0));
+  const myOrders = state.assets
+    .map((asset) => ({ asset, listing: asset.listings.find((l) => l.seller === state.account.wallet) }))
+    .filter((x): x is { asset: Asset; listing: NonNullable<typeof x.listing> } => !!x.listing);
   const history = state.activity.filter((a) => a.mine && historyFilters[filter].match(a));
   const gain = earned(p);
   const ratio = earnedRatio(p);
@@ -120,6 +124,30 @@ export function My() {
         const asset = state.assets.find((a) => a.id === h.assetId);
         return asset ? <HoldingCard key={h.assetId} asset={asset} holding={h} /> : null;
       })}
+      {myOrders.length > 0 && (
+        <>
+          <SectionHeader title="내 매도 주문" />
+          <Card pad={16}>
+            {myOrders.map(({ asset, listing }, i) => (
+              <div key={asset.id}>
+                <div className="holding-row">
+                  <Thumb asset={asset} size={44} />
+                  <div className="grow min0 tappable" role="button" tabIndex={0} onClick={() => go(`/asset/${asset.id}?tab=market`)} onKeyDown={(e) => e.key === "Enter" && go(`/asset/${asset.id}?tab=market`)}>
+                    <p className="row-title ellipsis">{asset.name}</p>
+                    <p className="row-sub num nowrap">
+                      {units(listing.units)} · 1좌 {won(listing.price)}
+                    </p>
+                  </div>
+                  <AsyncButton className="pill pill-soft" onClick={() => act("cancel-listing", { assetId: asset.id })}>
+                    주문 취소
+                  </AsyncButton>
+                </div>
+                {i < myOrders.length - 1 && <Hairline style={{ marginLeft: 56 }} />}
+              </div>
+            ))}
+          </Card>
+        </>
+      )}
       <SectionHeader title="거래 내역" />
       <Card pad={16}>
         <div className="filter-row small">

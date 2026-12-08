@@ -10,6 +10,7 @@ export type Activity = AppState["activity"][number];
 export type AccountInfo = AppState["accounts"][number];
 export type Subscription = Portfolio["subscriptions"][number];
 export type AssetDoc = Asset["docs"][number];
+export type Listing = Asset["listings"][number];
 
 export const Status = { submitted: 0, verified: 1, flagged: 2, rejected: 3, settled: 4 } as const;
 
@@ -53,19 +54,20 @@ export const nowSec = () => Math.floor(Date.now() / 1000) + clockOffset;
  * On chain there are four statuses; an open offering whose period is over is
  * shown as waiting for the close and allocation.
  */
-export type Stage = "draft" | "upcoming" | "offering" | "closing" | "issued" | "cancelled";
+export type Stage = "draft" | "upcoming" | "offering" | "closing" | "issued" | "cancelled" | "redeemed";
 
 export function stageOf(a: Asset, now = nowSec()): Stage {
   if (a.status === 0) return "draft";
   if (a.status === 2) return "issued";
   if (a.status === 3) return "cancelled";
+  if (a.status === 4) return "redeemed";
   if (now < a.offeringStart) return "upcoming";
   if (now >= a.offeringEnd) return "closing";
   return "offering";
 }
 
 /** List order: what can be subscribed first, then what is running, then the rest. */
-export const stageOrder: Record<Stage, number> = { offering: 0, upcoming: 1, closing: 2, issued: 3, draft: 4, cancelled: 5 };
+export const stageOrder: Record<Stage, number> = { offering: 0, upcoming: 1, closing: 2, issued: 3, draft: 4, redeemed: 5, cancelled: 6 };
 
 export const requestRatio = (a: Asset) => (a.totalUnits > 0 ? a.unitsRequested / a.totalUnits : 0);
 export const minRatio = (a: Asset) => (a.totalUnits > 0 ? a.minUnits / a.totalUnits : 0);
@@ -74,4 +76,16 @@ export const allocRatio = (a: Asset) => (a.allocDen > 0 ? a.allocNum / a.allocDe
 export const subscriptionOf = (p: Portfolio | undefined, assetId: number) => p?.subscriptions.find((s) => s.assetId === assetId);
 /** The holder's share of the CO2 avoided by settled output. */
 export const myCo2Kg = (a: Asset, units: number) => (a.unitsSold > 0 ? (a.totalCo2Kg * units) / a.unitsSold : 0);
-export const supplyMatches = (a: Asset) => a.mintSupply != null && a.mintSupply === a.unitsSold && a.unitsSold <= a.totalUnits;
+/** Units still in existence: issued minus retired at maturity. */
+export const outstandingUnits = (a: Asset) => Math.max(0, a.unitsSold - (a.unitsRetired ?? 0));
+export const supplyMatches = (a: Asset) => a.mintSupply != null && a.mintSupply === outstandingUnits(a) && a.unitsSold <= a.totalUnits;
+
+// ----- trading between holders -----
+
+/** Units a holder can still sell or move: not restricted and not already in a sell order. */
+export const freeUnits = (h?: { units: number; locked: number; listed?: number }) =>
+  h ? Math.max(0, h.units - Math.min(h.locked, h.units) - (h.listed ?? 0)) : 0;
+/** Price change of a listing against the issue price. */
+export const priceChange = (a: Asset, price: number) => (a.unitPrice > 0 ? price / a.unitPrice - 1 : 0);
+/** How many verifiers have attested a report, against the quorum. */
+export const attestedText = (a: Asset, r: Report) => `${Math.min(r.attestations?.length ?? 0, a.quorum)}/${a.quorum}`;
