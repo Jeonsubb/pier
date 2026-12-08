@@ -2,6 +2,10 @@ import SwiftUI
 
 /// Subscribing, the way a broker app takes an order:
 /// enter a quantity on a keypad, confirm, then see the result.
+///
+/// A subscription is not a purchase yet. The money waits in escrow until the
+/// offering closes; then units are allocated (pro rata if oversubscribed) and
+/// whatever was not used is refunded.
 struct OrderFlow: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -20,17 +24,19 @@ struct OrderFlow: View {
 
     private var live: Asset { store.asset(asset.id) ?? asset }
     private var portfolio: Portfolio? { store.state?.portfolio }
-    private var held: Int { store.holding(asset.id)?.units ?? 0 }
+    /// Units this investor already asked for in this offering.
+    private var requested: Int { store.subscription(asset.id)?.requested ?? 0 }
     private var cost: Int { units * live.unitPrice }
 
-    /// Retail investors have a per-asset holding cap.
+    /// Retail investors have a per-person limit on what they may subscribe.
     private var capLeft: Int? {
         guard let portfolio, portfolio.approved, !portfolio.professional, live.retailCapUnits > 0 else { return nil }
-        return max(0, live.retailCapUnits - held)
+        return max(0, live.retailCapUnits - requested)
     }
 
+    /// Subscriptions may go past the units on offer; allocation sorts that out at the close.
     private var maxUnits: Int {
-        var limit = min(live.remainingUnits, (portfolio?.balance ?? 0) / max(1, live.unitPrice))
+        var limit = (portfolio?.balance ?? 0) / max(1, live.unitPrice)
         if let capLeft { limit = min(limit, capLeft) }
         return max(0, limit)
     }
@@ -38,12 +44,20 @@ struct OrderFlow: View {
     /// Why the order cannot go ahead as entered, if it cannot.
     private var problem: String? {
         guard units > 0 else { return nil }
-        if units > live.remainingUnits { return "남은 수량은 \(Fmt.units(live.remainingUnits))예요" }
         if let capLeft, units > capLeft {
-            return "일반투자자는 \(Fmt.units(live.retailCapUnits))까지 보유할 수 있어요 (현재 \(Fmt.units(held)))"
+            return requested > 0
+                ? "1인당 \(Fmt.units(live.retailCapUnits))까지예요 (이미 \(Fmt.units(requested)) 청약)"
+                : "일반투자자는 1인당 \(Fmt.units(live.retailCapUnits))까지 청약할 수 있어요"
         }
         if cost > (portfolio?.balance ?? 0) { return "예치금이 부족해요" }
         return nil
+    }
+
+    /// What this order would get if the offering closed with the subscriptions so far.
+    private var expectedAllocation: Int {
+        let total = live.unitsRequested + units
+        guard total > live.totalUnits, total > 0 else { return units }
+        return units * live.totalUnits / total
     }
 
     var body: some View {
@@ -214,28 +228,28 @@ struct OrderFlow: View {
 
             VStack(spacing: 0) {
                 InfoRow(label: "상품", value: live.name)
-                InfoRow(label: "수량", value: Fmt.units(units))
+                InfoRow(label: "청약 수량", value: Fmt.units(units))
                 InfoRow(label: "1좌 가격", value: Fmt.won(live.unitPrice))
                 Hairline().padding(.vertical, 8)
-                InfoRow(label: "결제 금액", value: Fmt.won(cost), bold: true)
-                InfoRow(label: "결제 후 예치금", value: Fmt.won(max(0, (portfolio?.balance ?? 0) - cost)))
-                if let annual = live.annualYield {
-                    InfoRow(
-                        label: "예상 연 배당",
-                        value: "약 \(Fmt.won(Int((Double(cost) * annual).rounded())))",
-                        valueColor: Palette.up
-                    )
-                }
+                InfoRow(label: "청약금", value: Fmt.won(cost), bold: true)
+                InfoRow(label: "청약 후 예치금", value: Fmt.won(max(0, (portfolio?.balance ?? 0) - cost)))
+                InfoRow(label: "청약 마감", value: Fmt.deadline(live.offeringEnd))
+                InfoRow(
+                    label: "지금 마감되면",
+                    value: expectedAllocation < units ? "약 \(Fmt.units(expectedAllocation)) 배정" : "전량 배정",
+                    valueColor: expectedAllocation < units ? Palette.warn : Palette.ink
+                )
             }
             .padding(16)
             .background(Palette.sunken, in: .rect(cornerRadius: 16))
             .padding(.top, 24)
 
-            Text("예상 배당은 최근 정산 실적을 1년으로 환산한 값이며 보장되지 않아요. 청약한 수익권은 보유 승인을 받은 계좌끼리만 옮길 수 있습니다.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(Palette.dim)
-                .lineSpacing(2)
-                .padding(.top, 14)
+            VStack(alignment: .leading, spacing: 6) {
+                bullet("청약금은 마감 때까지 따로 보관돼요. 수익권은 마감 후 배정과 함께 발행됩니다.")
+                bullet("청약이 모집 수량(\(Fmt.units(live.totalUnits)))을 넘으면 청약 수량에 비례해 나눠 배정하고, 남는 금액은 돌려드려요.")
+                bullet("최소 모집 수량(\(Fmt.units(live.minUnits)))에 못 미치면 발행이 취소되고 청약금은 전액 환불돼요.")
+            }
+            .padding(.top, 16)
 
             Spacer()
 
@@ -253,6 +267,17 @@ struct OrderFlow: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
+    }
+
+    private func bullet(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("·")
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(Palette.sub)
+        .lineSpacing(2)
     }
 
     private func submit() {
@@ -274,7 +299,7 @@ struct OrderFlow: View {
                 .foregroundStyle(result.ok ? Palette.brand : Palette.bad)
                 .symbolEffect(.bounce, value: bounce)
                 .onAppear { bounce.toggle() }
-            Text(result.ok ? "청약이 완료됐어요" : "청약이 거부됐어요")
+            Text(result.ok ? "청약이 접수됐어요" : "청약이 거부됐어요")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Palette.ink)
                 .padding(.top, 20)
@@ -297,6 +322,14 @@ struct OrderFlow: View {
                     .foregroundStyle(Palette.brand)
                 }
                 .padding(.top, 16)
+            }
+            if result.ok {
+                Text("청약금은 마감(\(Fmt.deadline(live.offeringEnd)))까지 보관되고, 마감 후 배정 결과가 나와요.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.dim)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 12)
+                    .padding(.horizontal, 24)
             }
             if !result.ok {
                 Text("거부된 주문은 결제되지 않아요.")
@@ -358,8 +391,12 @@ struct TransferSheet: View {
     @Environment(\.dismiss) private var dismiss
     var asset: Asset
     var held: Int
+    /// Units under a disposal restriction; they stay where they are.
+    var locked: Int = 0
     @State private var to = ""
     @State private var units = 10
+
+    private var available: Int { max(0, held - locked) }
 
     var body: some View {
         let others = (store.state?.accounts ?? []).filter { $0.id != store.accountId }
@@ -406,9 +443,10 @@ struct TransferSheet: View {
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(Palette.sub)
                             Spacer()
-                            Text("보유 \(Fmt.units(held))")
+                            Text(locked > 0 ? "이전 가능 \(Fmt.units(available)) · 처분제한 \(Fmt.units(locked))" : "보유 \(Fmt.units(held))")
                                 .font(Typo.caption)
-                                .foregroundStyle(Palette.dim)
+                                .monospacedDigit()
+                                .foregroundStyle(locked > 0 ? Palette.warn : Palette.dim)
                         }
                         HStack {
                             Text(Fmt.units(units))
@@ -417,7 +455,7 @@ struct TransferSheet: View {
                                 .foregroundStyle(Palette.ink)
                                 .contentTransition(.numericText())
                             Spacer()
-                            Stepper("수량", value: $units, in: 1...max(1, held), step: 10)
+                            Stepper("수량", value: $units, in: 1...max(1, available), step: 10)
                                 .labelsHidden()
                         }
                         .padding(.horizontal, 14)
@@ -431,7 +469,7 @@ struct TransferSheet: View {
                         Text("이전하기")
                     }
                     .buttonStyle(FillButtonStyle())
-                    .disabled(units <= 0 || units > held || target.isEmpty)
+                    .disabled(units <= 0 || units > available || target.isEmpty)
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("플랫폼을 거치지 않고 보내면 어떻게 되나요?")

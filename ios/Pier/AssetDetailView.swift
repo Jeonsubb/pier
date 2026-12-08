@@ -1,4 +1,5 @@
 import Charts
+import CryptoKit
 import SwiftUI
 
 enum DetailSection: String, CaseIterable, Identifiable, Hashable {
@@ -12,7 +13,7 @@ enum DetailSection: String, CaseIterable, Identifiable, Hashable {
 struct AssetDetailView: View {
     @EnvironmentObject private var store: Store
     var assetId: Int
-    var initialSection: DetailSection = .performance
+    var initialSection: DetailSection? = nil
 
     @State private var section: DetailSection = .performance
     @State private var didApplyInitial = false
@@ -28,7 +29,7 @@ struct AssetDetailView: View {
                     VStack(spacing: 0) {
                         hero(asset)
                         VStack(alignment: .leading, spacing: 12) {
-                            summary(asset, held: holding?.units ?? 0)
+                            summary(asset, held: holding?.units ?? 0, subscription: store.subscription(assetId))
                             LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
                                 Section {
                                     switch section {
@@ -50,13 +51,13 @@ struct AssetDetailView: View {
                 .background(Palette.canvas)
                 .ignoresSafeArea(edges: .top)
                 .safeAreaInset(edge: .bottom) {
-                    orderBar(asset, held: holding?.units ?? 0)
+                    orderBar(asset, holding: holding)
                 }
                 .sheet(isPresented: $showingOrder) {
                     OrderFlow(asset: asset)
                 }
                 .sheet(isPresented: $showingTransfer) {
-                    TransferSheet(asset: asset, held: holding?.units ?? 0)
+                    TransferSheet(asset: asset, held: holding?.units ?? 0, locked: holding?.locked ?? 0)
                         .presentationDetents([.large])
                 }
                 .sheet(item: $selectedReport) { report in
@@ -70,8 +71,9 @@ struct AssetDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         .onAppear {
-            if !didApplyInitial {
-                section = initialSection
+            if !didApplyInitial, let asset = store.asset(assetId) {
+                // A product still being issued has no performance yet; its issuance comes first.
+                section = initialSection ?? (asset.isOperating ? .performance : .info)
                 didApplyInitial = true
             }
         }
@@ -91,7 +93,7 @@ struct AssetDetailView: View {
                     .frame(height: 90)
             }
             .overlay(alignment: .bottomLeading) {
-                PhotoLabel(parts: [Fmt.assetType(asset.assetType), asset.open ? "청약 중" : "모집 마감"])
+                PhotoLabel(parts: [Fmt.assetType(asset.assetType), Fmt.stage(asset.stage)])
                     .padding(14)
             }
             .overlay(alignment: .bottomTrailing) {
@@ -102,8 +104,10 @@ struct AssetDetailView: View {
             }
     }
 
-    private func summary(_ asset: Asset, held: Int) -> some View {
+    private func summary(_ asset: Asset, held: Int, subscription: Subscription?) -> some View {
         Card {
+            StageChip(asset: asset)
+                .padding(.bottom, 10)
             Text(asset.name)
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Palette.ink)
@@ -112,86 +116,167 @@ struct AssetDetailView: View {
                 .foregroundStyle(Palette.dim)
                 .padding(.top, 3)
 
+            if asset.isOperating {
+                operatingFacts(asset, held: held)
+            } else {
+                issuanceFacts(asset, subscription: subscription)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func operatingFacts(_ asset: Asset, held: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(Fmt.yield(asset))
+                .font(Typo.amount(34))
+                .tracking(-0.6)
+                .monospacedDigit()
+                .foregroundStyle(asset.annualYield == nil ? Palette.dim : Palette.up)
+                .contentTransition(.numericText())
+            Text("연 환산 배당수익률")
+                .font(.system(size: 14))
+                .foregroundStyle(Palette.sub)
+        }
+        .padding(.top, 14)
+        Text(asset.annualYield == nil
+             ? "정산된 기간이 3건을 넘으면 표시돼요"
+             : "최근 \(Int(asset.yieldDays.rounded()))일 동안 정산된 실적 기준이며 앞으로의 수익을 보장하지 않아요")
+            .font(Typo.caption)
+            .foregroundStyle(Palette.dim)
+            .padding(.top, 3)
+
+        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        LazyVGrid(columns: columns, spacing: 8) {
+            StatTile(label: "1좌 가격", value: Fmt.won(asset.unitPrice))
+            StatTile(label: "배당", value: Fmt.cycle(asset.assetType))
+            StatTile(label: "발행 금액", value: Fmt.compactWon(asset.unitsSold * asset.unitPrice))
+            StatTile(label: "내 보유", value: held > 0 ? Fmt.units(held) : "없음")
+        }
+        .padding(.top, 16)
+
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("발행 현황")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Palette.sub)
+                Spacer()
+                Text("\(Int((asset.soldRatio * 100).rounded()))%")
+                    .font(.system(size: 15, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.brand)
+            }
+            ProgressBar(value: asset.soldRatio, height: 8)
+            HStack {
+                Text("발행 \(Fmt.units(asset.unitsSold))")
+                Spacer()
+                Text("승인 \(Fmt.units(asset.totalUnits))")
+            }
+            .font(Typo.caption)
+            .monospacedDigit()
+            .foregroundStyle(Palette.dim)
+        }
+        .padding(.top, 18)
+    }
+
+    @ViewBuilder
+    private func issuanceFacts(_ asset: Asset, subscription: Subscription?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(Fmt.yield(asset))
+                Text(Fmt.compactWon(asset.totalUnits * asset.unitPrice))
                     .font(Typo.amount(34))
                     .tracking(-0.6)
                     .monospacedDigit()
-                    .foregroundStyle(asset.annualYield == nil ? Palette.dim : Palette.up)
-                    .contentTransition(.numericText())
-                Text("연 환산 배당수익률")
+                    .foregroundStyle(Palette.ink)
+                Text("모집 금액")
                     .font(.system(size: 14))
                     .foregroundStyle(Palette.sub)
             }
-            .padding(.top, 14)
-            Text(asset.annualYield == nil
-                 ? "정산된 기간이 3건을 넘으면 표시돼요"
-                 : "최근 \(Int(asset.yieldDays.rounded()))일 동안 정산된 실적 기준이며 앞으로의 수익을 보장하지 않아요")
+            Text(stageLine(asset))
                 .font(Typo.caption)
-                .foregroundStyle(Palette.dim)
-                .padding(.top, 3)
+                .foregroundStyle(asset.stage == .cancelled ? Palette.bad : Palette.dim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 14)
 
-            let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-            LazyVGrid(columns: columns, spacing: 8) {
-                StatTile(label: "1좌 가격", value: Fmt.won(asset.unitPrice))
-                StatTile(label: "배당", value: Fmt.cycle(asset.assetType))
-                StatTile(label: "모집 금액", value: Fmt.compactWon(asset.totalUnits * asset.unitPrice))
-                StatTile(label: "내 보유", value: held > 0 ? Fmt.units(held) : "없음")
-            }
-            .padding(.top, 16)
+        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        LazyVGrid(columns: columns, spacing: 8) {
+            StatTile(label: "1좌 가격", value: Fmt.won(asset.unitPrice))
+            StatTile(label: "최소 모집", value: "\(Fmt.units(asset.minUnits)) (\(Int((asset.minRatio * 100).rounded()))%)")
+            StatTile(label: "청약 기간", value: asset.offeringEnd > 0 ? "\(Fmt.day(asset.offeringStart)) ~ \(Fmt.day(asset.offeringEnd))" : "미정")
+            StatTile(label: "내 청약", value: subscription.map { Fmt.units($0.requested) } ?? "없음",
+                     valueColor: subscription == nil ? Palette.ink : Palette.brand)
+        }
+        .padding(.top, 16)
 
+        if asset.stage != .review {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Text("모집 현황")
+                    Text("청약 현황")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(Palette.sub)
                     Spacer()
-                    Text("\(Int((asset.soldRatio * 100).rounded()))%")
+                    Text(Fmt.subscriptionLevel(asset))
                         .font(.system(size: 15, weight: .bold))
                         .monospacedDigit()
-                        .foregroundStyle(Palette.brand)
+                        .foregroundStyle(asset.unitsRequested >= asset.minUnits ? Palette.brand : Palette.sub)
                 }
-                ProgressBar(value: asset.soldRatio, height: 8)
+                SubscriptionBar(asset: asset, height: 8)
                 HStack {
-                    Text("\(Fmt.number(asset.unitsSold)) / \(Fmt.units(asset.totalUnits))")
+                    Text("\(asset.subscriberCount)명 · \(Fmt.units(asset.unitsRequested)) 청약")
                     Spacer()
-                    Text("\(Fmt.units(asset.remainingUnits)) 남음")
+                    Text("모집 \(Fmt.units(asset.totalUnits))")
                 }
                 .font(Typo.caption)
                 .monospacedDigit()
                 .foregroundStyle(Palette.dim)
+                Text("세로선은 최소 모집 수량이에요. 마감 때 넘지 못하면 발행이 취소되고 청약금은 전액 환불돼요.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
             }
             .padding(.top, 18)
         }
     }
 
-    private func orderBar(_ asset: Asset, held: Int) -> some View {
-        GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                if held > 0 {
-                    Button {
-                        showingTransfer = true
-                    } label: {
-                        Text("이전")
-                            .font(.system(size: 17, weight: .semibold))
-                            .padding(.horizontal, 10)
-                            .frame(height: 38)
-                    }
-                    .buttonStyle(.glass)
-                }
-                Button {
-                    showingOrder = true
-                } label: {
-                    Text(asset.open ? "청약하기" : "모집 마감")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 38)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(Palette.brand)
-                .disabled(!asset.open)
-                .accessibilityIdentifier("order-open")
+    private func stageLine(_ asset: Asset) -> String {
+        switch asset.stage {
+        case .review: return "전자등록기관이 증권신고서와 서류를 심사하고 있어요. 승인되면 청약이 열려요."
+        case .upcoming: return "청약 시작 \(Fmt.deadline(asset.offeringStart))"
+        case .offering: return "청약 마감 \(Fmt.deadline(asset.offeringEnd)) · \(Fmt.timeLeft(asset.offeringEnd))"
+        case .closing: return "청약 기간이 끝났어요. 마감과 배정을 기다리고 있어요."
+        case .cancelled: return "최소 모집 수량에 못 미쳐 발행이 취소됐어요. 청약금은 전액 돌려드려요."
+        case .operating: return ""
+        }
+    }
+
+    private func orderBar(_ asset: Asset, holding: Holding?) -> some View {
+        let held = holding?.units ?? 0
+        let stage = asset.stage
+        let title: String = {
+            switch stage {
+            case .offering: return "청약하기"
+            case .closing: return "배정 대기 중"
+            case .review: return "심사 대기 중"
+            case .upcoming: return "청약 시작 전"
+            case .operating: return held > 0 ? "보유자 간 이전" : "청약이 끝난 상품이에요"
+            case .cancelled: return "발행이 취소된 상품이에요"
             }
+        }()
+        let enabled = stage == .offering || (stage == .operating && held > 0)
+        return GlassEffectContainer(spacing: 10) {
+            Button {
+                if stage == .operating { showingTransfer = true } else { showingOrder = true }
+            } label: {
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 38)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Palette.brand)
+            .disabled(!enabled)
+            .accessibilityIdentifier("order-open")
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
@@ -517,6 +602,39 @@ private struct VerificationSection: View {
     var onSelect: (Report) -> Void
 
     var body: some View {
+        Card {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("검증된 탄소감축량")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Palette.sub)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(Fmt.co2(kg: asset.totalCo2Kg))
+                            .font(Typo.amount(26))
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.ink)
+                            .contentTransition(.numericText())
+                        Text("CO₂")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.sub)
+                    }
+                }
+                Spacer()
+                Image(systemName: "leaf.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Palette.good)
+                    .frame(width: 38, height: 38)
+                    .background(Palette.goodSoft, in: .circle)
+            }
+            Text("대조를 통과해 정산까지 끝난 \(Fmt.metricName(asset.metricUnit)) \(Fmt.metric(asset.totalMetricVerified, unit: asset.metricUnit))에 \(Fmt.co2Factor(asset))를 곱한 값이에요. 보류되거나 반려된 실적은 들어가지 않아요.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Palette.dim)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+        }
+        .accessibilityIdentifier("co2-card")
+
         Card(padding: 16) {
             if asset.reports.isEmpty {
                 Text("아직 제출된 실적이 없어요.")
@@ -565,6 +683,262 @@ private struct VerificationSection: View {
 
 // MARK: Info
 
+// MARK: Issuance
+
+/// The issuance steps every product goes through, as recorded on chain.
+private struct IssuanceTimeline: View {
+    var asset: Asset
+
+    private enum StepState { case done, current, todo, stop }
+    private struct Step {
+        var title: String
+        var detail: String
+        var state: StepState
+    }
+
+    private var steps: [Step] {
+        let stage = asset.stage
+        let approved = asset.approvedAt > 0 || stage == .operating || stage == .cancelled || stage == .closing
+        let names = asset.docs.prefix(2).map(\.name).joined(separator: ", ")
+
+        let allocation: Step = {
+            switch stage {
+            case .operating:
+                let detail: String
+                if let ratio = asset.allocationRatio, ratio < 0.9999 {
+                    detail = "\(Fmt.units(asset.unitsRequested)) 청약 · 안분배정 \(Fmt.pct(ratio)) · \(Fmt.units(asset.unitsSold)) 발행"
+                } else {
+                    detail = "전량 배정 · \(Fmt.units(asset.unitsSold)) 발행"
+                }
+                return Step(title: "마감·배정", detail: asset.issuedAt > 0 ? "\(detail) · \(Fmt.clock(asset.issuedAt))" : detail, state: .done)
+            case .cancelled:
+                return Step(title: "발행 취소", detail: "최소 모집 \(Fmt.units(asset.minUnits)) 미달 · 청약금 전액 환불", state: .stop)
+            case .closing:
+                return Step(title: "마감·배정", detail: "청약 기간 종료 · 배정과 발행을 기다리는 중", state: .current)
+            default:
+                return Step(title: "마감·배정", detail: "청약이 모집 수량을 넘으면 청약 수량에 비례해 나눠 배정해요", state: .todo)
+            }
+        }()
+
+        return [
+            Step(title: "서류 등록",
+                 detail: asset.docs.isEmpty ? "등록된 서류 없음" : "\(names)\(asset.docs.count > 2 ? " 등" : "") \(asset.docs.count)건 · 해시 기록",
+                 state: .done),
+            Step(title: "발행 심사 승인",
+                 detail: asset.approvedAt > 0 ? "전자등록기관 · \(Fmt.clock(asset.approvedAt))" : "전자등록기관이 심사하고 있어요",
+                 state: approved ? .done : .current),
+            Step(title: "청약",
+                 detail: asset.offeringEnd > 0
+                    ? "\(Fmt.day(asset.offeringStart)) ~ \(Fmt.deadline(asset.offeringEnd)) · \(asset.subscriberCount)명 \(Fmt.units(asset.unitsRequested))"
+                    : "기간 미정",
+                 state: stage == .offering ? .current : (approved && stage != .upcoming ? .done : .todo)),
+            allocation,
+            Step(title: "운용",
+                 detail: stage == .operating
+                    ? "실적 \(asset.settledReports.count)건 정산 · 총량 대사 \(asset.supplyChecks)회"
+                    : (stage == .cancelled ? "발행되지 않았어요" : "발행 후 실적 대조와 배당이 시작돼요"),
+                 state: stage == .operating ? .current : .todo),
+        ]
+    }
+
+    private func color(_ state: StepState) -> Color {
+        switch state {
+        case .done, .current: return Palette.brand
+        case .stop: return Palette.bad
+        case .todo: return Palette.line
+        }
+    }
+
+    var body: some View {
+        let list = steps
+        Card {
+            HStack {
+                Text("발행 과정")
+                    .font(Typo.heading)
+                    .foregroundStyle(Palette.ink)
+                Spacer()
+                StageChip(asset: asset)
+            }
+            .padding(.bottom, 14)
+            ForEach(Array(list.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(spacing: 0) {
+                        Circle()
+                            .fill(step.state == .current ? Palette.surface : color(step.state))
+                            .stroke(color(step.state), lineWidth: step.state == .current ? 2.5 : 0)
+                            .frame(width: 12, height: 12)
+                            .padding(.top, 4)
+                        if index < list.count - 1 {
+                            Rectangle()
+                                .fill(step.state == .done ? Palette.brand : Palette.line)
+                                .frame(width: 2)
+                                .frame(maxHeight: .infinity)
+                        }
+                    }
+                    .frame(width: 12)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(step.title)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(step.state == .todo ? Palette.dim : step.state == .stop ? Palette.bad : Palette.ink)
+                            if step.state == .current {
+                                Chip(text: "진행 중", tone: .brand)
+                            }
+                        }
+                        Text(step.detail)
+                            .font(.system(size: 13))
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.bottom, index < list.count - 1 ? 16 : 0)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("issuance-timeline")
+    }
+}
+
+/// Filed documents. Only their hashes are on chain; anyone can fetch a file and
+/// check that it is the one that was filed.
+private struct DocumentsCard: View {
+    @EnvironmentObject private var store: Store
+    var asset: Asset
+
+    private enum Check: Equatable { case checking, match, mismatch, unreachable }
+    @State private var checks: [Int: Check] = [:]
+
+    var body: some View {
+        Card(padding: 16) {
+            HStack {
+                Text("등록 서류")
+                    .font(Typo.heading)
+                    .foregroundStyle(Palette.ink)
+                Spacer()
+                if asset.docs.contains(where: { $0.uri != nil }) {
+                    AsyncButton {
+                        for doc in asset.docs where doc.uri != nil { await check(doc) }
+                    } label: {
+                        Text("모두 대조")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .soft))
+                    .accessibilityIdentifier("doc-check-all")
+                }
+            }
+            .padding(.horizontal, 4)
+            Text("서류 원문은 체인 밖에 두고 SHA-256 해시만 기록해요. 받은 파일의 해시가 기록과 같으면 등록 뒤에 바뀌지 않은 서류입니다.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Palette.dim)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
+                .padding(.top, 6)
+                .padding(.bottom, 6)
+            if asset.docs.isEmpty {
+                Text("등록된 서류가 없어요.")
+                    .font(Typo.label)
+                    .foregroundStyle(Palette.dim)
+                    .padding(4)
+            }
+            ForEach(asset.docs) { doc in
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.text")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Palette.sub)
+                        .frame(width: 34, height: 34)
+                        .background(Palette.sunken, in: .rect(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(doc.name)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Palette.ink)
+                        Text("SHA-256 \(doc.shortHash)")
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Palette.dim)
+                    }
+                    Spacer(minLength: 6)
+                    trailing(doc)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 8)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func trailing(_ doc: AssetDocument) -> some View {
+        if doc.uri == nil {
+            Text("원문 없음(데모)")
+                .font(Typo.caption)
+                .foregroundStyle(Palette.dim)
+        } else {
+            switch checks[doc.kind] {
+            case .checking:
+                ProgressView().controlSize(.small)
+            case .match:
+                Chip(text: "일치", tone: .good)
+                    .accessibilityIdentifier("doc-result-\(doc.kind)")
+            case .mismatch:
+                Chip(text: "불일치", tone: .bad)
+                    .accessibilityIdentifier("doc-result-\(doc.kind)")
+            case .unreachable:
+                Button("다시") { Task { await check(doc) } }
+                    .buttonStyle(PillButtonStyle(kind: .soft))
+            case nil:
+                Button("원문 대조") { Task { await check(doc) } }
+                    .buttonStyle(PillButtonStyle(kind: .soft))
+                    .accessibilityIdentifier("doc-check-\(doc.kind)")
+            }
+        }
+    }
+
+    private func check(_ doc: AssetDocument) async {
+        guard let uri = doc.uri else { return }
+        withAnimation(.snappy) { checks[doc.kind] = .checking }
+        guard let data = await store.download(uri) else {
+            withAnimation(.snappy) { checks[doc.kind] = .unreachable }
+            store.show("\(doc.name) 원문을 받지 못했어요", isError: true)
+            return
+        }
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let same = digest == doc.hash.lowercased()
+        withAnimation(.snappy) { checks[doc.kind] = same ? .match : .mismatch }
+    }
+}
+
+/// The registrar's check that the tokens in existence match the issued units.
+private struct SupplyCard: View {
+    var asset: Asset
+
+    var body: some View {
+        let issued = asset.isOperating
+        Card {
+            HStack {
+                Text("총량 대사")
+                    .font(Typo.heading)
+                    .foregroundStyle(Palette.ink)
+                Spacer()
+                if issued {
+                    Chip(text: asset.supplyMatches ? "일치" : "불일치", tone: asset.supplyMatches ? .good : .bad)
+                } else {
+                    Chip(text: "발행 전", tone: .neutral)
+                }
+            }
+            .padding(.bottom, 6)
+            InfoRow(label: "장부상 발행 수량", value: Fmt.units(asset.unitsSold))
+            InfoRow(label: "체인 위 토큰 수량", value: asset.mintSupply.map(Fmt.units) ?? "읽지 못함")
+            InfoRow(label: "마지막 대사", value: asset.supplyCheckedAt > 0 ? "\(Fmt.clock(asset.supplyCheckedAt)) · 누적 \(asset.supplyChecks)회" : "아직 없음")
+            Text("전자등록기관이 체인 위 토큰 수량과 장부의 발행 수량을 맞춰 보고 결과를 기록해요. 둘이 다르면 프로그램이 대사를 거부합니다.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Palette.dim)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+        }
+    }
+}
+
 private struct InfoSection: View {
     var asset: Asset
 
@@ -590,6 +964,10 @@ private struct InfoSection: View {
     }
 
     var body: some View {
+        IssuanceTimeline(asset: asset)
+        DocumentsCard(asset: asset)
+        SupplyCard(asset: asset)
+
         Card {
             Text("수익을 나누는 방식")
                 .font(Typo.heading)
@@ -641,13 +1019,13 @@ private struct InfoSection: View {
                 .font(Typo.heading)
                 .foregroundStyle(Palette.ink)
                 .padding(.bottom, 6)
-            InfoRow(label: "발행 좌수", value: Fmt.units(asset.totalUnits))
-            InfoRow(label: "일반투자자 보유 한도", value: asset.retailCapUnits > 0 ? Fmt.units(asset.retailCapUnits) : "없음")
+            InfoRow(label: "발행 승인 좌수", value: Fmt.units(asset.totalUnits))
+            InfoRow(label: "최소 모집", value: Fmt.units(asset.minUnits))
+            InfoRow(label: "일반투자자 1인당 한도", value: asset.retailCapUnits > 0 ? Fmt.units(asset.retailCapUnits) : "없음")
             InfoRow(label: "누적 정산 수익", value: Fmt.won(asset.totalRevenueSettled))
             InfoRow(label: "발행인", value: asset.issuer)
             InfoRow(label: "검증기관", value: asset.verifier)
             InfoRow(label: "수익권 토큰", value: "Token-2022 · 계좌 기본 동결")
-            InfoRow(label: "등록 서류 해시", value: String(asset.docHash.prefix(12)) + "…")
             if let url = URL(string: asset.explorer) {
                 Link(destination: url) {
                     HStack(spacing: 4) {
@@ -665,7 +1043,7 @@ private struct InfoSection: View {
             Text("유의사항")
                 .font(Typo.heading)
                 .foregroundStyle(Palette.ink)
-            Text("수익권은 보유 승인을 받은 계좌끼리만 옮길 수 있고, 플랫폼을 거치지 않은 전송은 거부돼요. 배당은 설비 실적에 따라 달라지며 원금과 수익이 보장되지 않습니다. 화면의 사진은 같은 종류 설비의 참고 사진입니다.")
+            Text("청약금은 마감 때까지 따로 보관되고, 청약이 모집 수량을 넘으면 청약 수량에 비례해 배정한 뒤 남는 금액을 돌려드려요. 수익권은 보유 승인을 받은 계좌끼리만 옮길 수 있고, 플랫폼을 거치지 않은 전송은 거부돼요. 배당은 설비 실적에 따라 달라지며 원금과 수익이 보장되지 않습니다. 화면의 사진은 참고 사진입니다.")
                 .font(.system(size: 13))
                 .foregroundStyle(Palette.dim)
                 .lineSpacing(3)

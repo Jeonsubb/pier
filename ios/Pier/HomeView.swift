@@ -11,13 +11,38 @@ struct HomeView: View {
                     InvestmentCard(state: state, tab: $tab)
                     holdings(state)
 
+                    let offers = state.assets.filter(\.isOffering).sorted { $0.offeringEnd < $1.offeringEnd }
                     SectionHeader(title: "청약할 수 있는 상품", trailing: "전체 보기") { tab = .products }
-                    ForEach(state.assets.filter(\.open)) { asset in
+                    if offers.isEmpty {
+                        Card {
+                            Text("지금 청약을 받는 상품이 없어요.")
+                                .font(Typo.label)
+                                .foregroundStyle(Palette.dim)
+                        }
+                    }
+                    ForEach(offers) { asset in
                         NavigationLink(value: AssetRoute(id: asset.id)) {
                             OfferCard(asset: asset)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("offer-card-\(asset.id)")
+                    }
+
+                    let operating = state.assets.filter(\.isOperating)
+                    if !operating.isEmpty {
+                        SectionHeader(title: "운용 중인 상품", trailing: "전체 보기") { tab = .products }
+                        Card(padding: 8) {
+                            ForEach(operating) { asset in
+                                NavigationLink(value: AssetRoute(id: asset.id)) {
+                                    OperatingRow(asset: asset)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("asset-row-\(asset.id)")
+                                if asset.id != operating.last?.id {
+                                    Hairline().padding(.leading, 70)
+                                }
+                            }
+                        }
                     }
 
                     SectionHeader(title: "최근 소식", trailing: "전체 보기") { tab = .news }
@@ -52,6 +77,7 @@ struct HomeView: View {
     @ViewBuilder
     private func holdings(_ state: AppState) -> some View {
         let held = state.portfolio.holdings.filter { $0.units > 0 }
+        let waiting = state.portfolio.subscriptions.filter { !$0.settled }
         Card(padding: 16) {
             HStack {
                 Text("보유 상품")
@@ -66,7 +92,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 4)
             .padding(.bottom, 6)
-            if held.isEmpty {
+            if held.isEmpty && waiting.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("아직 보유한 상품이 없어요.\n청약 중인 상품을 둘러보세요.")
                         .font(Typo.label)
@@ -85,7 +111,83 @@ struct HomeView: View {
                     .buttonStyle(.plain)
                 }
             }
+            ForEach(waiting) { subscription in
+                if let asset = store.asset(subscription.assetId) {
+                    NavigationLink(value: AssetRoute(id: asset.id)) {
+                        PendingRow(asset: asset, subscription: subscription)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
+    }
+}
+
+/// A subscription waiting for its offering to close.
+struct PendingRow: View {
+    var asset: Asset
+    var subscription: Subscription
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Thumb(asset: asset, size: 44)
+                .opacity(0.75)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(asset.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                Text("\(Fmt.units(subscription.requested)) 청약 · \(asset.stage == .offering ? "마감 \(Fmt.timeLeft(asset.offeringEnd))" : "배정 대기")")
+                    .font(.system(size: 13))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.dim)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(Fmt.won(subscription.paid))
+                    .font(.system(size: 16, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink)
+                Chip(text: "청약 접수", tone: .brand)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 9)
+        .contentShape(.rect)
+    }
+}
+
+/// A product that is already issued and paying out.
+struct OperatingRow: View {
+    var asset: Asset
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Thumb(asset: asset, size: 46)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(asset.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                Text("\(Fmt.cycle(asset.assetType)) · 발행 \(Fmt.compactWon(asset.unitsSold * asset.unitPrice))")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.dim)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Fmt.yield(asset))
+                    .font(.system(size: 16, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(asset.annualYield == nil ? Palette.dim : Palette.up)
+                Text("배당수익률")
+                    .font(Typo.caption)
+                    .foregroundStyle(Palette.dim)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 10)
+        .contentShape(.rect)
     }
 }
 
@@ -122,6 +224,12 @@ private struct InvestmentCard: View {
                             .monospacedDigit()
                             .foregroundStyle(Palette.up)
                             .contentTransition(.numericText())
+                        if p.pendingSubscriptions > 0 {
+                            Text("청약 대기금 \(Fmt.won(p.pendingSubscriptions)) 포함")
+                                .font(.system(size: 13))
+                                .monospacedDigit()
+                                .foregroundStyle(Palette.dim)
+                        }
                     } else {
                         Text("아직 받은 배당이 없어요")
                             .font(.system(size: 15))
@@ -153,6 +261,7 @@ private struct InvestmentCard: View {
                     Text("채우기")
                 }
                 .buttonStyle(PillButtonStyle(kind: .soft))
+                .accessibilityIdentifier("faucet")
             }
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
@@ -214,7 +323,7 @@ struct HoldingRow: View {
     }
 }
 
-/// Product on offer: photo, yield, and how much has been subscribed.
+/// Product on offer: photo, size of the offering, and how much has been subscribed.
 struct OfferCard: View {
     var asset: Asset
 
@@ -227,7 +336,7 @@ struct OfferCard: View {
                 .frame(maxWidth: .infinity)
                 .clipped()
                 .overlay(alignment: .topLeading) {
-                    PhotoLabel(parts: [Fmt.assetType(asset.assetType), "청약 중"])
+                    PhotoLabel(parts: [Fmt.assetType(asset.assetType), "청약 중", Fmt.timeLeft(asset.offeringEnd)])
                         .padding(12)
                 }
 
@@ -243,13 +352,23 @@ struct OfferCard: View {
                 }
                 HStack(alignment: .lastTextBaseline) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(Fmt.yield(asset))
-                            .font(Typo.amount(24))
-                            .monospacedDigit()
-                            .foregroundStyle(asset.annualYield == nil ? Palette.dim : Palette.up)
-                        Text("연 환산 배당수익률")
-                            .font(Typo.caption)
-                            .foregroundStyle(Palette.dim)
+                        if asset.annualYield != nil {
+                            Text(Fmt.yield(asset))
+                                .font(Typo.amount(24))
+                                .monospacedDigit()
+                                .foregroundStyle(Palette.up)
+                            Text("연 환산 배당수익률")
+                                .font(Typo.caption)
+                                .foregroundStyle(Palette.dim)
+                        } else {
+                            Text(Fmt.compactWon(asset.totalUnits * asset.unitPrice))
+                                .font(Typo.amount(24))
+                                .monospacedDigit()
+                                .foregroundStyle(Palette.ink)
+                            Text("모집 금액")
+                                .font(Typo.caption)
+                                .foregroundStyle(Palette.dim)
+                        }
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 1) {
@@ -262,12 +381,12 @@ struct OfferCard: View {
                             .foregroundStyle(Palette.dim)
                     }
                 }
-                VStack(alignment: .leading, spacing: 7) {
-                    ProgressBar(value: asset.soldRatio)
+                VStack(alignment: .leading, spacing: 6) {
+                    SubscriptionBar(asset: asset)
                     HStack {
-                        Text("\(Fmt.compactWon(asset.totalUnits * asset.unitPrice)) 중 \(Int((asset.soldRatio * 100).rounded()))% 모집")
+                        Text("\(Fmt.subscriptionLevel(asset)) · 최소 \(Int((asset.minRatio * 100).rounded()))%")
                         Spacer()
-                        Text("\(Fmt.units(asset.remainingUnits)) 남음")
+                        Text("마감 \(Fmt.deadline(asset.offeringEnd))")
                     }
                     .font(Typo.caption)
                     .monospacedDigit()

@@ -129,6 +129,66 @@ enum Fmt {
         }
     }
 
+    /// Time left until `end`: "D-7", "5시간 남음", "2분 남음", or "마감".
+    static func timeLeft(_ end: Int, now: Int = Wall.now) -> String {
+        let left = end - now
+        if left <= 0 { return "마감" }
+        if left < 3_600 { return "\(max(1, (left + 59) / 60))분 남음" }
+        if left < 86_400 { return "\(left / 3_600)시간 남음" }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = seoul
+        let from = calendar.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(now)))
+        let to = calendar.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(end)))
+        let days = calendar.dateComponents([.day], from: from, to: to).day ?? 0
+        return days <= 0 ? "오늘 마감" : "D-\(days)"
+    }
+
+    /// End of an offering: "12. 14. 23:59", or just the time when it is today.
+    static func deadline(_ unix: Int) -> String {
+        guard unix > 0 else { return "" }
+        let date = Date(timeIntervalSince1970: TimeInterval(unix))
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ko_KR")
+        f.timeZone = seoul
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = seoul
+        f.dateFormat = calendar.isDateInToday(date) ? "오늘 HH:mm" : "M. d. HH:mm"
+        return f.string(from: date)
+    }
+
+    /// Subscription level: "청약률 47%" up to the total, "경쟁률 1.5 : 1" above it.
+    static func subscriptionLevel(_ asset: Asset) -> String {
+        let ratio = asset.subscriptionRatio
+        if ratio > 1 { return String(format: "경쟁률 %.2f : 1", ratio) }
+        return "청약률 \(Int((ratio * 100).rounded()))%"
+    }
+
+    /// CO2 in kilograms, shown in tonnes once it is large.
+    static func co2(kg: Int) -> String {
+        if kg >= 1_000 { return "\(grouped(Double(kg) / 1000, digits: 1)) t" }
+        return "\(number(kg)) kg"
+    }
+
+    /// The emission factor behind the CO2 figure, in words.
+    static func co2Factor(_ asset: Asset) -> String {
+        switch asset.metricUnit {
+        case 0: return "발전량 1kWh당 \(number(asset.co2Factor))g (전력 배출계수)"
+        case 1: return "연료 1t 절감당 \(grouped(Double(asset.co2Factor) / 1_000_000, digits: 3))t (IMO 배출계수)"
+        default: return "실적 1,000단위당 \(number(asset.co2Factor))g"
+        }
+    }
+
+    static func stage(_ stage: AssetStage) -> String {
+        switch stage {
+        case .review: return "심사 대기"
+        case .upcoming: return "청약 예정"
+        case .offering: return "청약 중"
+        case .closing: return "마감·배정 대기"
+        case .operating: return "운용 중"
+        case .cancelled: return "발행 취소"
+        }
+    }
+
     static func status(_ status: Int) -> String {
         ["검증 대기", "정산 대기", "확인 필요", "반려", "정산 완료"][safe: status] ?? ""
     }

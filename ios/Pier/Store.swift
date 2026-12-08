@@ -22,6 +22,9 @@ final class Store: ObservableObject {
     @Published var notice: Notice?
     @Published var connectionError: String?
     @Published var isBusy = false
+    /// Product picked in the demo console, kept while moving between screens.
+    @Published var consoleAssetId: Int?
+    private var lastTick = 0
 
     @Published var accountId: String {
         didSet { UserDefaults.standard.set(accountId, forKey: "accountId") }
@@ -45,6 +48,22 @@ final class Store: ObservableObject {
         state?.portfolio.holdings.first { $0.assetId == assetId }
     }
 
+    func subscription(_ assetId: Int) -> Subscription? {
+        state?.portfolio.subscription(assetId)
+    }
+
+    /// Fetches a file the account server publishes, such as a filed document.
+    func download(_ uri: String) async -> Data? {
+        let path = uri.hasPrefix("/") ? String(uri.dropFirst()) : uri
+        guard let url = URL(string: "\(serverURL)/\(path)") else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
+    }
+
     func holders(_ assetId: Int) -> [Holder] {
         state?.holders.first { $0.assetId == assetId }?.holders ?? []
     }
@@ -58,7 +77,18 @@ final class Store: ObservableObject {
             var request = URLRequest(url: url)
             request.timeoutInterval = 20
             let (data, _) = try await URLSession.shared.data(for: request)
-            let decoded = try JSONDecoder().decode(AppState.self, from: data)
+            var decoded = try JSONDecoder().decode(AppState.self, from: data)
+            // Only touch the screen when something changed, or every half minute so
+            // countdowns and offering stages keep up with the clock.
+            let tick = Wall.now / 30
+            if let current = state {
+                decoded.now = current.now
+                if decoded == current && tick == lastTick {
+                    connectionError = nil
+                    return
+                }
+            }
+            lastTick = tick
             withAnimation(.snappy) { state = decoded }
             connectionError = nil
         } catch is CancellationError {

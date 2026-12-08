@@ -1,6 +1,6 @@
 import { assetTypeName, compactWon, count, cycle, dateTime, units, untilText, won, yieldText, pct } from "../format";
 import { Icon } from "../icons";
-import { Asset, Holding, earned, earnedRatio, photoOf, portfolioTotal, stageOf, stageOrder } from "../model";
+import { nowSec, Asset, Holding, earned, earnedRatio, photoOf, portfolioTotal, stageOf, stageOrder } from "../model";
 import { go, goTab, useStore } from "../store";
 import {
   ActivityRow,
@@ -28,7 +28,7 @@ export function Home() {
   const header = <TopBar wordmark account />;
   if (!state) return <Screen header={header}><LoadingOrError variant="home" /></Screen>;
   const held = state.portfolio.holdings.filter((h) => h.units > 0);
-  const now = Math.floor(Date.now() / 1000);
+  const now = nowSec();
   const offers = state.assets.filter((a) => stageOf(a, now) === "offering");
   const running = state.assets
     .filter((a) => stageOf(a, now) !== "offering")

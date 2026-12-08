@@ -1,17 +1,16 @@
 import SwiftUI
 
-/// Controls of the other participants: data collector, verifier, issuer, operator.
+/// Controls of the other participants: registrar, data collector, verifier, issuer, operator.
 ///
 /// In production these are separate organisations with their own keys. Here
 /// they are demo keys behind the account server, so one person can run the
 /// whole cycle and watch the investor side react.
 struct ConsoleView: View {
     @EnvironmentObject private var store: Store
-    @State private var selectedId: Int?
 
     var body: some View {
         Group {
-            if let state = store.state, let asset = state.assets.first(where: { $0.id == selectedId }) ?? state.assets.first {
+            if let state = store.state, let asset = state.assets.first(where: { $0.id == store.consoleAssetId }) ?? state.assets.first {
                 Screen {
                     Text("실제 서비스에서는 기관마다 따로 하는 일을 여기서 직접 실행해 볼 수 있어요.")
                         .font(.system(size: 13))
@@ -20,7 +19,7 @@ struct ConsoleView: View {
 
                     Menu {
                         ForEach(state.assets) { item in
-                            Button(item.name) { selectedId = item.id }
+                            Button("\(item.name) · \(Fmt.stage(item.stage))") { store.consoleAssetId = item.id }
                         }
                     } label: {
                         HStack(spacing: 10) {
@@ -29,7 +28,9 @@ struct ConsoleView: View {
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(Palette.ink)
                                 .lineLimit(1)
+                                .accessibilityIdentifier("console-asset-name")
                             Spacer()
+                            StageChip(asset: asset, withTime: false)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Palette.dim)
@@ -38,10 +39,13 @@ struct ConsoleView: View {
                         .background(Palette.surface, in: .rect(cornerRadius: 18))
                     }
 
+                    .accessibilityIdentifier("console-asset-menu")
+
                     FlowCard(asset: asset)
+                    RegistrarCard(asset: asset)
                     ReporterCard(asset: asset)
                     VerifierCard(asset: asset)
-                    IssuerCard(asset: asset)
+                    IssuerCard(asset: asset) { created in store.consoleAssetId = created }
                     OperatorCard(asset: asset, accounts: state.accounts, holders: store.holders(asset.id))
 
                     SectionHeader(title: "기록")
@@ -70,8 +74,33 @@ private struct FlowCard: View {
     var asset: Asset
 
     var body: some View {
+        if asset.isOperating {
+            reportFlow
+        } else {
+            issuanceFlow
+        }
+    }
+
+    private var issuanceFlow: some View {
+        let stage = asset.stage
+        return Card(padding: 16) {
+            HStack(spacing: 8) {
+                self.stage("서류", "\(asset.docs.count)건", tone: Palette.sub, active: false)
+                arrow
+                self.stage("심사", stage == .review ? "대기" : "승인", tone: Palette.brand, active: stage == .review)
+                arrow
+                self.stage("청약", Fmt.units(asset.unitsRequested), tone: Palette.brand, active: stage == .offering)
+                arrow
+                self.stage("배정", stage == .cancelled ? "취소" : stage == .closing ? "대기" : "마감 후",
+                           tone: stage == .cancelled ? Palette.bad : Palette.warn,
+                           active: stage == .closing || stage == .cancelled)
+            }
+        }
+    }
+
+    private var reportFlow: some View {
         let paid = asset.settledReports.reduce(0) { $0 + $1.investorAmount }
-        Card(padding: 16) {
+        return Card(padding: 16) {
             HStack(spacing: 8) {
                 stage("제출", "\(asset.reports.count)건", tone: Palette.sub, active: false)
                 arrow
@@ -177,12 +206,94 @@ private struct Footnote: View {
     }
 }
 
+/// The registrar's part in the demo: reviews filings, closes offerings and
+/// registers the issuance, and checks token supply against the register.
+private struct RegistrarCard: View {
+    @EnvironmentObject private var store: Store
+    var asset: Asset
+
+    var body: some View {
+        let stage = asset.stage
+        PartyCard(icon: "building.columns.circle", title: "전자등록기관", subtitle: "발행 심사, 배정·발행 등록, 총량 대사") {
+            switch stage {
+            case .review:
+                TaskRow(title: "발행 심사",
+                        detail: "서류 \(asset.docs.count)건 · 모집 \(Fmt.units(asset.totalUnits)) · 최소 \(Fmt.units(asset.minUnits)) · 청약 마감 \(Fmt.deadline(asset.offeringEnd))") {
+                    AsyncButton {
+                        await store.act("process/approve", ["assetId": asset.id])
+                    } label: {
+                        Text("발행 심사 승인")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .brand))
+                }
+                Footnote(text: "증권신고서와 실사 보고서의 해시가 등록돼 있어야 승인할 수 있어요. 승인하면 발행 총량이 정해지고 청약 기간이 열립니다.")
+            case .upcoming, .offering, .closing:
+                let ended = Wall.now >= asset.offeringEnd
+                TaskRow(title: "청약 마감·배정",
+                        detail: "\(asset.subscriberCount)명 \(Fmt.units(asset.unitsRequested)) 청약 / 모집 \(Fmt.units(asset.totalUnits)) · 최소 \(Fmt.units(asset.minUnits))\n\(ended ? "청약 기간이 끝났어요" : "마감까지 \(Fmt.timeLeft(asset.offeringEnd)) · \(Fmt.deadline(asset.offeringEnd))")") {
+                    AsyncButton {
+                        await store.act("process/finalize", ["assetId": asset.id])
+                    } label: {
+                        Text("청약 마감·배정")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .brand))
+                    .disabled(!ended)
+                    .accessibilityIdentifier("console-finalize")
+                }
+                Footnote(text: "마감 때 최소 모집에 못 미치면 발행이 취소되고 전액 환불돼요. 넘으면 청약 수량대로, 모집 수량을 넘었으면 비례해 나눠 배정하고 남는 청약금을 돌려줍니다.")
+            case .operating:
+                TaskRow(title: "총량 대사",
+                        detail: "장부 \(Fmt.units(asset.unitsSold)) · 토큰 \(asset.mintSupply.map(Fmt.units) ?? "읽지 못함") · 마지막 \(asset.supplyCheckedAt > 0 ? Fmt.clock(asset.supplyCheckedAt) : "없음")") {
+                    AsyncButton {
+                        await store.act("process/attest", ["assetId": asset.id])
+                    } label: {
+                        Text("총량 대사")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .brand))
+                }
+                Footnote(text: "체인 위 토큰 수량과 장부의 발행 수량이 같을 때만 기록돼요. 다르면 프로그램이 거부합니다.")
+            case .cancelled:
+                TaskRow(title: "청약금 환불", detail: "최소 모집 \(Fmt.units(asset.minUnits)) 미달로 발행 취소") {
+                    AsyncButton {
+                        await store.act("process/finalize", ["assetId": asset.id])
+                    } label: {
+                        Text("남은 환불 처리")
+                    }
+                    .buttonStyle(PillButtonStyle(kind: .soft))
+                }
+            }
+            if stage != .operating {
+                NavigationLink(value: AssetRoute(id: asset.id)) {
+                    HStack(spacing: 4) {
+                        Text("투자자 화면에서 보기")
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.brand)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 10)
+                .accessibilityIdentifier("console-open-product")
+            }
+        }
+    }
+}
+
+/// Shown on the report cards until the product is issued.
+private struct NotIssuedNote: View {
+    var body: some View {
+        Footnote(text: "발행이 끝나 운용 중인 상품만 실적을 다뤄요.")
+            .padding(.bottom, 4)
+    }
+}
+
 private struct ReporterCard: View {
     @EnvironmentObject private var store: Store
     var asset: Asset
 
     var body: some View {
         PartyCard(icon: "gauge.with.dots.needle.50percent", title: "데이터 수집기", subtitle: "설비 실적을 기간별로 제출") {
+            if !asset.isOperating { NotIssuedNote() }
             HStack(spacing: 8) {
                 AsyncButton {
                     await store.act("process/submit", ["assetId": asset.id, "inflate": false])
@@ -197,6 +308,7 @@ private struct ReporterCard: View {
                 }
                 .buttonStyle(PillButtonStyle(kind: .soft))
             }
+            .disabled(!asset.isOperating)
             .padding(.bottom, 10)
             Footnote(text: "원본 자료의 해시가 함께 기록돼요. 부풀린 값을 넣으면 다음 단계에서 어떻게 걸리는지 볼 수 있습니다. 아직 끝나지 않은 기간이나 이미 낸 기간은 프로그램이 받지 않아요.")
         }
@@ -255,13 +367,14 @@ private struct VerifierCard: View {
 private struct IssuerCard: View {
     @EnvironmentObject private var store: Store
     var asset: Asset
+    var onCreated: (Int) -> Void = { _ in }
     @State private var showingNew = false
 
     var body: some View {
         let ready = asset.reports.filter { $0.status == ReportStatus.verified }
         PartyCard(icon: "building.columns", title: "발행인", subtitle: "통과한 기간의 수익을 정산") {
             if ready.isEmpty {
-                Footnote(text: "정산을 기다리는 기간이 없어요.")
+                Footnote(text: asset.isOperating ? "정산을 기다리는 기간이 없어요." : "발행이 끝나면 통과한 기간의 수익을 정산해요.")
                     .padding(.bottom, 8)
             }
             ForEach(ready) { report in
@@ -282,10 +395,11 @@ private struct IssuerCard: View {
             }
             .buttonStyle(PillButtonStyle(kind: .soft))
             .padding(.top, 12)
+            .accessibilityIdentifier("console-new-asset")
         }
         .sheet(isPresented: $showingNew) {
-            NewAssetSheet()
-                .presentationDetents([.medium, .large])
+            NewAssetSheet(onCreated: onCreated)
+                .presentationDetents([.large])
         }
     }
 }
@@ -293,9 +407,13 @@ private struct IssuerCard: View {
 private struct NewAssetSheet: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
+    var onCreated: (Int) -> Void = { _ in }
     @State private var templateId = 0
     @State private var name = ""
     @State private var totalUnits = 36_000
+    @State private var minutes = 3
+
+    private let periods: [(String, Int)] = [("3분(데모)", 3), ("1일", 1_440), ("7일", 10_080)]
 
     var body: some View {
         NavigationStack {
@@ -308,22 +426,45 @@ private struct NewAssetSheet: View {
                     TextField("상품 이름", text: $name)
                     Stepper(value: $totalUnits, in: 1_000...1_000_000, step: 1_000) {
                         HStack {
-                            Text("총 좌수")
+                            Text("모집 좌수")
                             Spacer()
                             Text(Fmt.units(totalUnits)).monospacedDigit()
                         }
+                    }
+                    HStack {
+                        Text("최소 모집")
+                        Spacer()
+                        Text("\(Fmt.units(totalUnits * 6 / 10)) (60%)")
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.dim)
                     }
                 } footer: {
                     Text("1좌 10,000원. 발행, 보유 자격, 배당 계산은 모든 상품이 같은 규칙을 쓰고, 실적을 무엇으로 대조하느냐만 유형마다 달라요.")
                 }
                 Section {
+                    Picker("청약 기간", selection: $minutes) {
+                        ForEach(periods, id: \.1) { Text($0.0).tag($0.1) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("new-asset-period")
+                } header: {
+                    Text("청약 기간")
+                } footer: {
+                    Text("등록하면 증권신고서, 투자설명서, 실사 보고서, 계약서의 해시가 함께 기록되고 전자등록기관의 발행 심사를 기다려요. 승인되면 정한 기간 동안 청약을 받고, 마감 때 배정해 발행합니다. 3분 데모는 혼자서도 마감까지 볼 수 있게 1,000좌로 잡아요.")
+                }
+                Section {
                     AsyncButton {
-                        let ok = await store.act("process/new-asset", ["template": templateId, "name": name, "totalUnits": totalUnits])
-                        if ok { dismiss() }
+                        let title = name.trimmingCharacters(in: .whitespaces)
+                        let ok = await store.act("process/new-asset", ["template": templateId, "name": title, "totalUnits": totalUnits, "minutes": minutes])
+                        if ok {
+                            if let created = store.state?.assets.last(where: { $0.name == title }) { onCreated(created.id) }
+                            dismiss()
+                        }
                     } label: {
-                        Text("등록하고 수익권 토큰 만들기").frame(maxWidth: .infinity)
+                        Text("서류 등록하고 수익권 토큰 만들기").frame(maxWidth: .infinity)
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("new-asset-submit")
                 }
             }
             .navigationTitle("새 상품 등록")
@@ -338,13 +479,19 @@ private struct NewAssetSheet: View {
                 applyTemplate()
             }
             .onChange(of: templateId) { applyTemplate() }
+            .onChange(of: minutes) { _, value in
+                guard let template = store.templates.first(where: { $0.id == templateId }) else { return }
+                totalUnits = value == 3 ? 1_000 : template.totalUnits
+            }
         }
     }
 
     private func applyTemplate() {
         guard let template = store.templates.first(where: { $0.id == templateId }) else { return }
-        name = template.name
-        totalUnits = template.totalUnits
+        // Numbered, so a demo product never shares a name with one already on chain.
+        let next = (store.state?.assets.map(\.id).max() ?? -1) + 2
+        name = "\(template.label) 데모 \(next)호"
+        totalUnits = minutes == 3 ? 1_000 : template.totalUnits
     }
 }
 
@@ -356,9 +503,12 @@ private struct OperatorCard: View {
     @State private var from = ""
     @State private var to = "investorC"
     @State private var units = 10
+    @State private var restrictTarget = ""
+    @State private var restrictUnits = 100
 
     var body: some View {
         let source = holders.contains { $0.id == from } ? from : (holders.first?.id ?? "")
+        let restricted = holders.contains { $0.id == restrictTarget } ? restrictTarget : (holders.first?.id ?? "")
         PartyCard(icon: "person.badge.shield.checkmark", title: "플랫폼 운영자", subtitle: "누가 보유할 수 있는지 관리") {
             ForEach(accounts) { account in
                 HStack {
@@ -426,6 +576,45 @@ private struct OperatorCard: View {
             }
             .buttonStyle(PillButtonStyle(kind: .danger))
             .disabled(source.isEmpty || source == to)
+            .padding(.top, 8)
+
+            Hairline().padding(.vertical, 12)
+            Text("처분제한")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+            Footnote(text: "질권 설정이나 압류처럼 처분이 제한된 수량은 배당은 계속 쌓이지만 옮길 수 없어요. 사유의 해시가 함께 기록됩니다.")
+                .padding(.top, 2)
+            HStack {
+                Text("대상 계좌").font(.system(size: 14)).foregroundStyle(Palette.sub)
+                Spacer()
+                Picker("대상 계좌", selection: Binding(get: { restricted }, set: { restrictTarget = $0 })) {
+                    ForEach(holders) { Text("\($0.label) · \(Fmt.units($0.units))").tag($0.id) }
+                }
+                .labelsHidden()
+                .tint(Palette.ink)
+            }
+            .padding(.top, 8)
+            Stepper(value: $restrictUnits, in: 10...100_000, step: 10) {
+                Text(Fmt.units(restrictUnits))
+                    .font(.system(size: 15, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink)
+            }
+            HStack(spacing: 8) {
+                AsyncButton {
+                    await store.act("process/restrict", ["assetId": asset.id, "account": restricted, "units": restrictUnits])
+                } label: {
+                    Text("처분제한 등록")
+                }
+                .buttonStyle(PillButtonStyle(kind: .danger))
+                AsyncButton {
+                    await store.act("process/restrict", ["assetId": asset.id, "account": restricted, "units": 0])
+                } label: {
+                    Text("해제")
+                }
+                .buttonStyle(PillButtonStyle(kind: .soft))
+            }
+            .disabled(restricted.isEmpty || !asset.isOperating)
             .padding(.top, 8)
         }
     }

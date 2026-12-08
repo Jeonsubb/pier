@@ -1,8 +1,21 @@
 import Foundation
 
-// Shapes returned by the account server (server/index.ts).
+// Shapes returned by the account server (app/src/api.ts, served by server/index.ts).
+//
+// Fields added later are decoded leniently, so an older server still loads.
 
-struct AppState: Codable {
+extension KeyedDecodingContainer {
+    func lenient<T: Decodable>(_ key: Key, _ fallback: T) -> T {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
+    }
+}
+
+/// Wall-clock time in unix seconds. Offering periods are compared against it.
+enum Wall {
+    static var now: Int { Int(Date().timeIntervalSince1970) }
+}
+
+struct AppState: Codable, Equatable {
     var network: String
     var programId: String
     var account: AccountInfo
@@ -11,6 +24,21 @@ struct AppState: Codable {
     var assets: [Asset]
     var holders: [AssetHolders]
     var activity: [Activity]
+    /// Server time of this snapshot.
+    var now: Int
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        network = try c.decode(String.self, forKey: .network)
+        programId = try c.decode(String.self, forKey: .programId)
+        account = try c.decode(AccountInfo.self, forKey: .account)
+        accounts = try c.decode([AccountInfo].self, forKey: .accounts)
+        portfolio = try c.decode(Portfolio.self, forKey: .portfolio)
+        assets = try c.decode([Asset].self, forKey: .assets)
+        holders = c.lenient(.holders, [])
+        activity = c.lenient(.activity, [])
+        now = c.lenient(.now, Wall.now)
+    }
 }
 
 struct AccountInfo: Codable, Identifiable, Hashable {
@@ -29,7 +57,7 @@ struct AccountInfo: Codable, Identifiable, Hashable {
     }
 }
 
-struct Portfolio: Codable {
+struct Portfolio: Codable, Equatable {
     var invested: Int
     var claimable: Int
     var claimed: Int
@@ -37,21 +65,110 @@ struct Portfolio: Codable {
     var approved: Bool
     var professional: Bool
     var holdings: [Holding]
+    /// Subscription money held in escrow until the offering closes.
+    var pendingSubscriptions: Int
+    var subscriptions: [Subscription]
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        invested = c.lenient(.invested, 0)
+        claimable = c.lenient(.claimable, 0)
+        claimed = c.lenient(.claimed, 0)
+        balance = c.lenient(.balance, 0)
+        approved = c.lenient(.approved, false)
+        professional = c.lenient(.professional, false)
+        holdings = c.lenient(.holdings, [])
+        pendingSubscriptions = c.lenient(.pendingSubscriptions, 0)
+        subscriptions = c.lenient(.subscriptions, [])
+    }
 
     /// Dividends earned so far, collected or not.
     var earned: Int { claimed + claimable }
-    /// Holdings at cost, cash, and dividends waiting to be collected.
-    var total: Int { invested + balance + claimable }
+    /// Holdings at cost, cash, money waiting in escrow, and dividends waiting to be collected.
+    var total: Int { invested + balance + pendingSubscriptions + claimable }
+
+    func subscription(_ assetId: Int) -> Subscription? {
+        subscriptions.first { $0.assetId == assetId }
+    }
     var earnedRatio: Double? { invested > 0 ? Double(earned) / Double(invested) : nil }
 }
 
 struct Holding: Codable, Identifiable, Hashable {
     var assetId: Int
     var units: Int
+    /// Units under a disposal restriction (pledge, attachment). They cannot be transferred.
+    var locked: Int
     var claimable: Int
     var claimed: Int
     var id: Int { assetId }
     var earned: Int { claimed + claimable }
+    var transferable: Int { max(0, units - locked) }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        assetId = try c.decode(Int.self, forKey: .assetId)
+        units = c.lenient(.units, 0)
+        locked = c.lenient(.locked, 0)
+        claimable = c.lenient(.claimable, 0)
+        claimed = c.lenient(.claimed, 0)
+    }
+}
+
+/// One subscription to one offering. Money waits in escrow until the close.
+struct Subscription: Codable, Identifiable, Hashable {
+    var assetId: Int
+    var requested: Int
+    var paid: Int
+    var allocated: Int
+    var refunded: Int
+    var settled: Bool
+    var id: Int { assetId }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        assetId = try c.decode(Int.self, forKey: .assetId)
+        requested = c.lenient(.requested, 0)
+        paid = c.lenient(.paid, 0)
+        allocated = c.lenient(.allocated, 0)
+        refunded = c.lenient(.refunded, 0)
+        settled = c.lenient(.settled, false)
+    }
+}
+
+/// A filed document. Only its SHA-256 is on chain; the file sits at `uri` on the account server.
+struct AssetDocument: Codable, Hashable, Identifiable {
+    var kind: Int
+    var name: String
+    var hash: String
+    var uri: String?
+    var id: Int { kind }
+
+    var shortHash: String {
+        hash.count > 16 ? "\(hash.prefix(8))…\(hash.suffix(6))" : hash
+    }
+}
+
+/// Where an asset stands in the issuance process.
+enum AssetStage: Hashable {
+    /// Filed, waiting for the registrar's review.
+    case review
+    /// Approved, but the subscription period has not started.
+    case upcoming
+    /// Taking subscriptions.
+    case offering
+    /// The period is over; waiting for the close and allocation.
+    case closing
+    /// Issued; performance is reported and paid out.
+    case operating
+    /// Below the minimum at the close; every subscription is refunded.
+    case cancelled
+}
+
+enum AssetStatus {
+    static let draft = 0
+    static let offering = 1
+    static let issued = 2
+    static let cancelled = 3
 }
 
 struct Asset: Codable, Identifiable, Hashable {
@@ -67,6 +184,27 @@ struct Asset: Codable, Identifiable, Hashable {
     var retailCapUnits: Int
     var toleranceBps: Int
     var open: Bool
+    var status: Int
+    var statusName: String
+    var offeringStart: Int
+    var offeringEnd: Int
+    var minUnits: Int
+    var approvedAt: Int
+    var issuedAt: Int
+    var unitsRequested: Int
+    var subscriberCount: Int
+    var allocNum: Int
+    var allocDen: Int
+    var escrow: Int
+    var raised: Int
+    var supplyCheckedAt: Int
+    var supplyChecks: Int
+    /// Unit tokens in existence, read from the mint.
+    var mintSupply: Int?
+    var docs: [AssetDocument]
+    /// Grams of CO2 avoided per 1,000 metric units.
+    var co2Factor: Int
+    var totalCo2Kg: Int
     var annualYield: Double?
     var yieldDays: Double
     var waiting: Waiting
@@ -82,10 +220,88 @@ struct Asset: Codable, Identifiable, Hashable {
     var explorer: String
     var reports: [Report]
 
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        address = c.lenient(.address, "")
+        name = c.lenient(.name, "")
+        location = c.lenient(.location, "")
+        assetType = c.lenient(.assetType, 0)
+        metricUnit = c.lenient(.metricUnit, 0)
+        unitPrice = c.lenient(.unitPrice, 10_000)
+        totalUnits = c.lenient(.totalUnits, 0)
+        unitsSold = c.lenient(.unitsSold, 0)
+        retailCapUnits = c.lenient(.retailCapUnits, 0)
+        toleranceBps = c.lenient(.toleranceBps, 0)
+        open = c.lenient(.open, false)
+        status = c.lenient(.status, open ? AssetStatus.offering : AssetStatus.issued)
+        statusName = c.lenient(.statusName, "")
+        offeringStart = c.lenient(.offeringStart, 0)
+        offeringEnd = c.lenient(.offeringEnd, 0)
+        minUnits = c.lenient(.minUnits, 0)
+        approvedAt = c.lenient(.approvedAt, 0)
+        issuedAt = c.lenient(.issuedAt, 0)
+        unitsRequested = c.lenient(.unitsRequested, 0)
+        subscriberCount = c.lenient(.subscriberCount, 0)
+        allocNum = c.lenient(.allocNum, 0)
+        allocDen = c.lenient(.allocDen, 0)
+        escrow = c.lenient(.escrow, 0)
+        raised = c.lenient(.raised, 0)
+        supplyCheckedAt = c.lenient(.supplyCheckedAt, 0)
+        supplyChecks = c.lenient(.supplyChecks, 0)
+        mintSupply = c.lenient(.mintSupply, nil as Int?)
+        docs = c.lenient(.docs, [])
+        co2Factor = c.lenient(.co2Factor, 0)
+        totalCo2Kg = c.lenient(.totalCo2Kg, 0)
+        annualYield = c.lenient(.annualYield, nil as Double?)
+        yieldDays = c.lenient(.yieldDays, 0)
+        waiting = c.lenient(.waiting, Waiting(submitted: 0, verified: 0, flagged: 0))
+        investorShareBps = c.lenient(.investorShareBps, 10_000)
+        splits = c.lenient(.splits, [])
+        totalRevenueSettled = c.lenient(.totalRevenueSettled, 0)
+        totalToInvestors = c.lenient(.totalToInvestors, 0)
+        totalMetricVerified = c.lenient(.totalMetricVerified, 0)
+        issuer = c.lenient(.issuer, "")
+        verifier = c.lenient(.verifier, "")
+        unitMint = c.lenient(.unitMint, "")
+        docHash = c.lenient(.docHash, "")
+        explorer = c.lenient(.explorer, "")
+        reports = c.lenient(.reports, [])
+    }
+
+    var stage: AssetStage {
+        switch status {
+        case AssetStatus.draft: return .review
+        case AssetStatus.offering:
+            let now = Wall.now
+            if offeringEnd > 0 && now >= offeringEnd { return .closing }
+            if offeringStart > 0 && now < offeringStart { return .upcoming }
+            return .offering
+        case AssetStatus.cancelled: return .cancelled
+        default: return .operating
+        }
+    }
+
+    /// Subscriptions are being taken right now (judged on this device's clock).
+    var isOffering: Bool { stage == .offering }
+    var isOperating: Bool { stage == .operating }
+
+    /// Units issued against the total approved for issuance.
     var soldRatio: Double { totalUnits > 0 ? Double(unitsSold) / Double(totalUnits) : 0 }
+    /// Units requested against the units on offer. Above 1 means oversubscribed.
+    var subscriptionRatio: Double { totalUnits > 0 ? Double(unitsRequested) / Double(totalUnits) : 0 }
+    var minRatio: Double { totalUnits > 0 ? Double(minUnits) / Double(totalUnits) : 0 }
+    /// Allocation ratio fixed at the close, when there is one.
+    var allocationRatio: Double? { allocDen > 0 ? Double(allocNum) / Double(allocDen) : nil }
     var settledReports: [Report] { reports.filter { $0.status == ReportStatus.settled } }
-    var remainingUnits: Int { max(0, totalUnits - unitsSold) }
     var pendingCount: Int { waiting.submitted + waiting.verified + waiting.flagged }
+    var supplyMatches: Bool { (mintSupply ?? -1) == unitsSold }
+
+    /// Units a subscriber would get for `requested` if the offering closed now.
+    func allocation(for requested: Int) -> Int {
+        guard unitsRequested > totalUnits, unitsRequested > 0 else { return requested }
+        return requested * totalUnits / unitsRequested
+    }
 
     /// Investor payout of one settled period, per unit.
     func perUnit(_ report: Report) -> Double {
@@ -139,7 +355,7 @@ enum ReportStatus {
     static let settled = 4
 }
 
-struct AssetHolders: Codable {
+struct AssetHolders: Codable, Equatable {
     var assetId: Int
     var holders: [Holder]
 }

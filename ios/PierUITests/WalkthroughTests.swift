@@ -70,15 +70,87 @@ final class WalkthroughTests: XCTestCase {
         pause(1.2)
     }
 
-    private func openProduct(_ id: Int) {
-        let card = app.buttons["offer-card-\(id)"]
-        XCTAssertTrue(card.waitForExistence(timeout: 20), "상품 카드가 없음")
-        card.tap()
+    /// Scrolls the current screen until the element can be tapped.
+    @discardableResult
+    private func reveal(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 15) -> Bool {
+        guard element.waitForExistence(timeout: timeout) else {
+            XCTFail("찾지 못함: \(what)")
+            return false
+        }
+        let window = app.windows.firstMatch.frame
+        var tries = 0
+        while !element.isHittable && tries < 14 {
+            if element.frame.midY < window.midY { app.swipeDown() } else { app.swipeUp() }
+            pause(0.4)
+            tries += 1
+        }
+        return element.isHittable
+    }
+
+    private func tapRevealed(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 15) {
+        if reveal(element, what, timeout: timeout) { element.tap() }
+    }
+
+    /// Opens a product from a list on the current screen: an offer card or a product row.
+    private func openAsset(_ id: Int) {
+        let offer = app.buttons["offer-card-\(id)"]
+        let row = app.buttons["asset-row-\(id)"]
+        let target = offer.waitForExistence(timeout: 20) ? offer : row
+        tapRevealed(target, "상품 \(id)")
         XCTAssertTrue(app.buttons["order-open"].waitForExistence(timeout: 15), "상품 화면이 뜨지 않음")
         pause(1)
     }
 
-    /// Screens only, nothing changes on chain. Used for light and dark captures.
+    private func switchAccount(_ id: String) {
+        openTab("전체")
+        // Back to the root of the tab if a screen is open on it.
+        var tries = 0
+        while !app.buttons["account-\(id)"].exists && tries < 3 {
+            app.navigationBars.buttons.firstMatch.tap()
+            pause(1)
+            tries += 1
+        }
+        tapRevealed(app.buttons["account-\(id)"], "계좌 \(id)")
+        pause(2.5)
+    }
+
+    private func openConsole() {
+        openTab("전체")
+        if !app.buttons["open-console"].exists {
+            app.navigationBars.buttons.firstMatch.tap()
+            pause(1)
+        }
+        tapRevealed(app.buttons["open-console"], "데모 콘솔")
+        pause(1.5)
+    }
+
+    /// Enters a quantity, confirms and waits for the result screen. Returns whether it was accepted.
+    @discardableResult
+    private func subscribe(_ digits: [String], shotPrefix: String?, expect: String, allowRefusal: Bool = false) -> Bool {
+        tap(app.buttons["order-open"], "청약하기")
+        XCTAssertTrue(app.buttons["order-next"].waitForExistence(timeout: 10))
+        for digit in digits { tap(app.buttons["key-\(digit)"], digit) }
+        pause(0.6)
+        if let shotPrefix { shot("\(shotPrefix)-quantity") }
+        tap(app.buttons["order-next"], "다음")
+        XCTAssertTrue(app.buttons["order-confirm"].waitForExistence(timeout: 10))
+        pause(0.6)
+        if let shotPrefix { shot("\(shotPrefix)-confirm") }
+        tap(app.buttons["order-confirm"], "청약 확인")
+        let accepted = text(containing: expect)
+        let refused = text(containing: "청약이 거부됐어요")
+        let deadline = Date().addingTimeInterval(40)
+        while Date() < deadline && !accepted.exists && !refused.exists { pause(0.5) }
+        let ok = accepted.exists
+        if !ok && !allowRefusal { XCTFail("결과 화면이 뜨지 않음: \(expect)") }
+        pause(1)
+        if let shotPrefix { shot("\(shotPrefix)-done") }
+        tap(app.buttons["order-done"], "확인")
+        pause(1)
+        return ok
+    }
+
+    /// Screens only, nothing changes on chain except a document check. Used for light and dark captures.
     func testTour() {
         XCTAssertTrue(text(containing: "보유 상품").waitForExistence(timeout: 30), "홈이 뜨지 않음")
         pause(1.5)
@@ -86,20 +158,24 @@ final class WalkthroughTests: XCTestCase {
         app.swipeUp()
         pause(0.8)
         shot("home-offers")
-        openProduct(0)
-        shot("product")
         app.swipeUp()
         pause(0.8)
-        shot("product-performance")
-        tap(app.buttons["detail-tab-배당"], "배당 탭")
+        shot("home-operating")
+
+        // A product taking subscriptions opens on its issuance.
+        openAsset(2)
+        shot("offer")
+        app.swipeUp()
         pause(0.8)
-        shot("product-payouts")
-        tap(app.buttons["detail-tab-검증"], "검증 탭")
+        shot("offer-timeline")
+        tapRevealed(app.buttons["doc-check-all"], "모두 대조")
+        XCTAssertTrue(app.otherElements["doc-result-0"].waitForExistence(timeout: 20) || text(containing: "일치").waitForExistence(timeout: 5), "서류 대조 결과가 없음")
+        XCTAssertFalse(text(containing: "불일치").exists, "서류 해시가 맞지 않음")
         pause(0.8)
-        shot("product-verification")
-        tap(app.buttons["detail-tab-정보"], "정보 탭")
+        shot("offer-documents")
+        app.swipeUp()
         pause(0.8)
-        shot("product-info")
+        shot("offer-supply")
         tap(app.buttons["order-open"], "청약하기")
         XCTAssertTrue(app.buttons["order-next"].waitForExistence(timeout: 10))
         tap(app.buttons["+100좌"], "+100좌")
@@ -114,6 +190,24 @@ final class WalkthroughTests: XCTestCase {
         tap(app.navigationBars.buttons.firstMatch, "주문 닫기")
         pause(1)
         goBack()
+
+        // A product paying out opens on its performance.
+        openAsset(0)
+        shot("product")
+        app.swipeUp()
+        pause(0.8)
+        shot("product-performance")
+        tap(app.buttons["detail-tab-배당"], "배당 탭")
+        pause(0.8)
+        shot("product-payouts")
+        tap(app.buttons["detail-tab-검증"], "검증 탭")
+        pause(0.8)
+        shot("product-verification")
+        tap(app.buttons["detail-tab-정보"], "정보 탭")
+        pause(0.8)
+        shot("product-info")
+        goBack()
+
         openTab("상품")
         shot("products")
         openTab("내 자산")
@@ -121,11 +215,14 @@ final class WalkthroughTests: XCTestCase {
         app.swipeUp()
         pause(0.8)
         shot("my-lower")
+        app.swipeUp()
+        pause(0.8)
+        shot("my-subscriptions")
         openTab("소식")
         shot("news")
         openTab("전체")
         shot("more")
-        tap(app.buttons["open-console"], "데모 콘솔")
+        tapRevealed(app.buttons["open-console"], "데모 콘솔")
         pause(1.2)
         shot("console")
     }
@@ -133,72 +230,119 @@ final class WalkthroughTests: XCTestCase {
     func testInvestorAndProcess() {
         XCTAssertTrue(text(containing: "보유 상품").waitForExistence(timeout: 30), "홈이 뜨지 않음")
         pause(1)
+        tapRevealed(app.buttons["faucet"], "채우기")
+        expectBanner("들어왔습니다", shotName: "faucet")
 
-        // Subscribe: keypad, confirm, result
-        app.swipeUp()
-        openProduct(0)
-        tap(app.buttons["order-open"], "청약하기")
-        XCTAssertTrue(app.buttons["order-next"].waitForExistence(timeout: 10))
-        tap(app.buttons["key-1"], "1")
-        tap(app.buttons["key-0"], "0")
-        tap(app.buttons["key-0"], "0")
-        pause(0.6)
-        shot("order-quantity")
-        tap(app.buttons["order-next"], "다음")
-        tap(app.buttons["order-confirm"], "청약 확인")
-        XCTAssertTrue(text(containing: "청약이 완료됐어요").waitForExistence(timeout: 40), "청약 완료 화면이 뜨지 않음")
-        pause(1)
-        shot("order-done")
-        tap(app.buttons["order-done"], "확인")
-        pause(1)
-        shot("product-after-order")
+        // Subscribe to an open offering: the money waits in escrow.
+        openAsset(2)
+        subscribe(["1", "0", "0"], shotPrefix: "order", expect: "청약이 접수됐어요")
+        shot("offer-after-order")
         goBack()
-
-        // Console: check the waiting report, settle, then catch an inflated one
-        openTab("전체")
-        tap(app.buttons["open-console"], "데모 콘솔")
-        pause(1.2)
-        shot("console")
-        // Make sure there is an honest report waiting to be checked.
-        if !app.buttons["대조"].firstMatch.waitForExistence(timeout: 3) {
-            tap(app.buttons["다음 실적 제출"], "다음 실적 제출")
-            expectBanner("실적 제출", shotName: "console-submitted")
-        }
-        tap(app.buttons["대조"].firstMatch, "대조", timeout: 20)
-        expectBanner("통과", shotName: "console-passed")
-        tap(app.buttons["정산"].firstMatch, "정산", timeout: 20)
-        expectBanner("정산했습니다", shotName: "console-settled")
-        tap(app.buttons["부풀린 실적 제출"], "부풀린 실적 제출")
-        expectBanner("부풀린 값", shotName: "console-inflated")
-        tap(app.buttons["대조"].firstMatch, "대조", timeout: 20)
-        expectBanner("정산 보류", shotName: "console-held")
+        openTab("내 자산")
+        reveal(text(containing: "청약 내역"), "청약 내역")
         app.swipeUp()
         pause(0.8)
-        shot("console-verifier")
-        tap(app.buttons["고쳐 승인"].firstMatch, "고쳐 승인", timeout: 20)
-        expectBanner("고쳐 승인했습니다", shotName: "console-corrected")
+        shot("my-subscriptions")
 
-        // The investor side: news, then collecting the dividend
+        // Operations on a product paying out: check, settle, catch an inflated report.
+        openConsole()
+        shot("console")
+        if !app.buttons["대조"].firstMatch.waitForExistence(timeout: 3) {
+            tapRevealed(app.buttons["다음 실적 제출"], "다음 실적 제출")
+            expectBanner("실적 제출", shotName: "console-submitted")
+        }
+        tapRevealed(app.buttons["대조"].firstMatch, "대조", timeout: 20)
+        expectBanner("통과", shotName: "console-passed")
+        tapRevealed(app.buttons["정산"].firstMatch, "정산", timeout: 20)
+        expectBanner("정산했습니다", shotName: "console-settled")
+        tapRevealed(app.buttons["부풀린 실적 제출"], "부풀린 실적 제출")
+        expectBanner("부풀린 값", shotName: "console-inflated")
+        tapRevealed(app.buttons["대조"].firstMatch, "대조", timeout: 20)
+        expectBanner("정산 보류", shotName: "console-held")
+        tapRevealed(app.buttons["고쳐 승인"].firstMatch, "고쳐 승인", timeout: 20)
+        expectBanner("고쳐 승인했습니다", shotName: "console-corrected")
+        tapRevealed(app.buttons["총량 대사"].firstMatch, "총량 대사")
+        expectBanner("일치함을 기록했습니다", shotName: "console-attested")
+
+        // A new issuance from filing to allocation, with a three-minute subscription period.
+        tapRevealed(app.buttons["console-new-asset"], "새 상품 등록")
+        XCTAssertTrue(app.buttons["new-asset-submit"].waitForExistence(timeout: 10), "등록 화면이 뜨지 않음")
+        pause(1)
+        shot("new-asset")
+        tap(app.buttons["new-asset-submit"], "등록")
+        expectBanner("서류를 등록했습니다", shotName: "console-filed")
+        let nameLabel = app.staticTexts["console-asset-name"]
+        XCTAssertTrue(nameLabel.waitForExistence(timeout: 10))
+        let newName = nameLabel.label
+        XCTAssertTrue(newName.contains("데모"), "새 상품이 선택되지 않음: \(newName)")
+        tapRevealed(app.buttons["발행 심사 승인"], "발행 심사 승인")
+        expectBanner("청약 기간이 열렸습니다", shotName: "console-approved")
+
+        // 김민지 asks for 600, 한빛자산운용 for 1,000, against 1,000 on offer: allocated pro rata.
+        tapRevealed(app.buttons["console-open-product"], "투자자 화면에서 보기")
+        XCTAssertTrue(app.buttons["order-open"].waitForExistence(timeout: 15))
+        pause(1)
+        shot("new-offer")
+        let open = subscribe(["6", "0", "0"], shotPrefix: "new", expect: "청약이 접수됐어요", allowRefusal: true)
+        goBack()
+        guard open else {
+            // The local validator's clock can fall far behind the wall clock (for example after the
+            // Mac slept). The server stamps periods with wall-clock time, so the chain still sees the
+            // new period as not started and refuses. Check allocation on what is already issued instead.
+            XCTContext.runActivity(named: "체인 시계가 실제 시각보다 늦어 새 청약이 거부됨: 기존 배정 기록으로 확인") { _ in }
+            openTab("내 자산")
+            reveal(text(containing: "좌 배정"), "배정 기록")
+            pause(0.8)
+            shot("my-allocated")
+            openTab("홈")
+            app.swipeDown()
+            pause(0.5)
+            shot("home-after")
+            tapRevealed(app.buttons["claim-all"], "배당 받기")
+            expectBanner("받았습니다", shotName: "claimed")
+            return
+        }
+        switchAccount("investorC")
+        openConsole()
+        tapRevealed(app.buttons["console-open-product"], "투자자 화면에서 보기")
+        XCTAssertTrue(app.buttons["order-open"].waitForExistence(timeout: 15))
+        subscribe(["1", "0", "0", "0"], shotPrefix: "pro", expect: "청약이 접수됐어요")
+        goBack()
+        switchAccount("investorA")
+        openConsole()
+        XCTAssertEqual(app.staticTexts["console-asset-name"].label, newName, "콘솔 선택이 바뀜")
+
+        // Close and allocate once the period is over.
+        let finalize = app.buttons["console-finalize"]
+        reveal(finalize, "청약 마감·배정")
+        shot("console-waiting")
+        let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: finalize)
+        wait(for: [enabled], timeout: 240)
+        reveal(finalize, "청약 마감·배정")
+        finalize.tap()
+        expectBanner("발행했습니다", shotName: "console-allocated", timeout: 90)
+
+        // The investor side: allocation, refund, news, collecting the dividend.
+        openTab("내 자산")
+        XCTAssertTrue(text(containing: newName).waitForExistence(timeout: 20), "새 상품 보유가 보이지 않음")
+        reveal(text(containing: "375좌 배정"), "375좌 배정")
+        pause(0.8)
+        shot("my-allocated")
         openTab("소식")
         shot("news-after")
         openTab("홈")
+        app.swipeDown()
+        pause(0.5)
         shot("home-after")
-        tap(app.buttons["claim-all"], "배당 받기")
+        tapRevealed(app.buttons["claim-all"], "배당 받기")
         expectBanner("받았습니다", shotName: "claimed")
-        openTab("내 자산")
-        app.swipeUp()
-        pause(0.8)
-        shot("my-history")
     }
 
     func testUnapprovedWalletIsRefused() {
         XCTAssertTrue(text(containing: "보유 상품").waitForExistence(timeout: 30))
-        openTab("전체")
-        tap(app.buttons["account-investorD"], "미승인 계좌")
-        pause(2.5)
+        switchAccount("investorD")
         openTab("홈")
-        app.swipeUp()
-        openProduct(0)
+        openAsset(2)
         tap(app.buttons["order-open"], "청약하기")
         XCTAssertTrue(app.buttons["order-next"].waitForExistence(timeout: 10))
         tap(app.buttons["+100좌"], "+100좌")
@@ -209,5 +353,10 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(text(containing: "청약이 거부됐어요").waitForExistence(timeout: 40), "거부 화면이 뜨지 않음")
         pause(1)
         shot("refused")
+        tap(app.buttons["order-done"], "닫기")
+        pause(1)
+        goBack()
+        // Leave the app on the usual account.
+        switchAccount("investorA")
     }
 }

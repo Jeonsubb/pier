@@ -42,6 +42,17 @@ const num = (v: any) => Number(v?.toString?.() ?? v ?? 0);
 // topped up: from the faucet on a local node, otherwise from a funding key
 // (the server's own key if it has one, else the demo platform key).
 
+/** Unix time on the cluster. Offering periods are checked against it. */
+export async function chainNow(): Promise<number> {
+  try {
+    const time = await connection.getBlockTime(await connection.getSlot("confirmed"));
+    if (time) return time;
+  } catch {
+    /* fall back to this device's clock */
+  }
+  return Math.floor(Date.now() / 1000);
+}
+
 export const IS_LOCAL = /127\.0\.0\.1|localhost/.test(config.rpcUrl);
 const LOW_WATER = 0.03 * LAMPORTS_PER_SOL;
 let feeSource: Keypair | null = null;
@@ -269,7 +280,7 @@ export async function getState(accountId: string) {
       })),
     },
     assets: assets.map((a, i) => assetJson(a, supplies[i])),
-    now: Math.floor(Date.now() / 1000),
+    now: await chainNow(),
     holders,
     activity: activity.map((a) => ({
       signature: a.signature,
@@ -451,7 +462,8 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
     const docs = await Promise.all(
       t.docs.map(async (kind) => ({ kind, hash: bytesOfHex(await sha256Hex(`${title} ${docKindNames[kind]}`)) })),
     );
-    const now = Math.floor(Date.now() / 1000);
+    // Offering periods are checked against the cluster clock, which can differ from this device's.
+    const now = await chainNow();
     // A short period lets one person watch the whole issuance; otherwise a week.
     const length = Math.max(1, Number(minutes || 3)) * 60;
     const result = await clientFor("issuer").createAsset(

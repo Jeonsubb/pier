@@ -4,6 +4,7 @@ import { ActionResponse, getState, perform } from "./api";
 import { PROGRAM_ID, connection } from "./chain";
 import { explain } from "./errors";
 import type { AppState, Asset, Holding } from "./model";
+import { syncClock } from "./model";
 
 export type Notice = { id: number; text: string; tone: "ok" | "warn" | "error"; link?: string | null };
 
@@ -57,6 +58,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const next = await getState(id);
       // A switch happened while this was loading; the next pass picks up the new account.
       if (id === accountRef.current) {
+        syncClock((next as any).now);
         setState(next);
         setError(null);
         setUpdatedAt(Date.now());

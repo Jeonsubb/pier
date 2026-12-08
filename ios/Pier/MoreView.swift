@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// Screens under the 전체 tab. Value-based, so links inside them (for example from the
+/// demo console to a product) go through the same navigation stack.
+enum MoreRoute: Hashable {
+    case guide, console, connection, credits
+}
+
 struct MoreView: View {
     @EnvironmentObject private var store: Store
 
@@ -63,28 +69,20 @@ struct MoreView: View {
 
             SectionHeader(title: "서비스")
             Card(padding: 8) {
-                NavigationLink {
-                    GuideView()
-                } label: {
+                NavigationLink(value: MoreRoute.guide) {
                     MenuRow(icon: "book.closed.fill", title: "Pier가 하는 일")
                 }
                 .buttonStyle(.plain)
-                NavigationLink {
-                    ConsoleView()
-                } label: {
+                NavigationLink(value: MoreRoute.console) {
                     MenuRow(icon: "slider.horizontal.3", title: "데모 콘솔", detail: "다른 참여자 역할 실행")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("open-console")
-                NavigationLink {
-                    ConnectionView()
-                } label: {
+                NavigationLink(value: MoreRoute.connection) {
                     MenuRow(icon: "network", title: "연결 설정", detail: store.state?.network ?? "연결 전")
                 }
                 .buttonStyle(.plain)
-                NavigationLink {
-                    CreditsView()
-                } label: {
+                NavigationLink(value: MoreRoute.credits) {
                     MenuRow(icon: "photo.on.rectangle", title: "사진 출처")
                 }
                 .buttonStyle(.plain)
@@ -98,6 +96,14 @@ struct MoreView: View {
         }
         .navigationTitle("전체")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: MoreRoute.self) { route in
+            switch route {
+            case .guide: GuideView()
+            case .console: ConsoleView()
+            case .connection: ConnectionView()
+            case .credits: CreditsView()
+            }
+        }
     }
 }
 
@@ -134,8 +140,10 @@ private struct MenuRow: View {
 
 private struct GuideView: View {
     private let steps: [(String, String)] = [
-        ("등록", "승인받은 발행인이 실물자산과 서류 해시, 검증기관, 수익 배분 비율을 등록합니다."),
-        ("발행", "보유 승인을 받은 투자자만 수익권을 삽니다. 수익권은 플랫폼을 거쳐야만 옮길 수 있습니다."),
+        ("등록", "승인받은 발행인이 실물자산과 증권신고서, 실사 보고서 같은 서류의 해시, 검증기관, 수익 배분 비율을 등록합니다."),
+        ("심사", "전자등록기관이 서류를 심사해 승인하면 발행 총량이 정해지고 청약 기간이 열립니다."),
+        ("청약과 배정", "보유 승인을 받은 투자자만 청약합니다. 청약금은 마감까지 따로 보관되고, 마감 때 청약 수량대로 또는 비례해 배정하며 남는 금액은 돌려줍니다. 최소 모집에 못 미치면 발행이 취소됩니다."),
+        ("발행", "배정된 수익권 토큰이 발행되고, 전자등록기관이 토큰 수량과 장부를 대사합니다. 수익권은 플랫폼을 거쳐야만 옮길 수 있습니다."),
         ("대조", "설비 실적이 기간마다 제출되고, 검증기관이 독립 자료로 계산한 값과 대조합니다."),
         ("정산", "통과한 기간의 수익만 들어와 정해진 비율로 나뉘고, 투자자는 원할 때 받아 갑니다."),
     ]

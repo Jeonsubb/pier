@@ -40,7 +40,13 @@ export const shortWallet = (wallet?: string | null) =>
 
 // ----- issuance stages -----
 
-export const nowSec = () => Math.floor(Date.now() / 1000);
+// Offering periods are checked against the cluster clock, so countdowns and stages
+// follow it too. The offset is refreshed with every state load.
+let clockOffset = 0;
+export function syncClock(chainNow?: number) {
+  if (chainNow) clockOffset = chainNow - Math.floor(Date.now() / 1000);
+}
+export const nowSec = () => Math.floor(Date.now() / 1000) + clockOffset;
 
 /**
  * Where an asset is in its issuance, as an investor sees it.

@@ -68,6 +68,59 @@ struct Chip: View {
     }
 }
 
+/// Issuance stage of a product: 심사 대기, 청약 중 · D-7, 마감·배정 대기, 운용 중, 발행 취소.
+struct StageChip: View {
+    var asset: Asset
+    var withTime = true
+
+    var body: some View {
+        let stage = asset.stage
+        Chip(text: text(stage), tone: tone(stage))
+    }
+
+    private func text(_ stage: AssetStage) -> String {
+        if stage == .offering && withTime { return "청약 중 · \(Fmt.timeLeft(asset.offeringEnd))" }
+        return Fmt.stage(stage)
+    }
+
+    private func tone(_ stage: AssetStage) -> Chip.Tone {
+        switch stage {
+        case .review, .upcoming: return .neutral
+        case .offering: return .brand
+        case .closing: return .warn
+        case .operating: return .good
+        case .cancelled: return .bad
+        }
+    }
+}
+
+/// How much of an offering has been subscribed, with a tick at the minimum.
+/// Past 100% the bar stays full; the label switches to the competition ratio.
+struct SubscriptionBar: View {
+    var asset: Asset
+    var height: CGFloat = 6
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let filled = min(1, max(0, asset.subscriptionRatio))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.sunken)
+                Capsule()
+                    .fill(asset.unitsRequested >= asset.minUnits ? Palette.brand : Palette.brand.opacity(0.55))
+                    .frame(width: filled > 0 ? max(height, width * filled) : 0)
+                if asset.minRatio > 0 && asset.minRatio < 1 {
+                    Rectangle()
+                        .fill(Palette.ink.opacity(0.55))
+                        .frame(width: 2, height: height + 6)
+                        .offset(x: width * asset.minRatio - 1)
+                }
+            }
+        }
+        .frame(height: height + 6)
+    }
+}
+
 struct StatusChip: View {
     var status: Int
 
@@ -253,6 +306,17 @@ enum ActivityStyle {
         case "SettleReport": return ("wonsign.circle.fill", Palette.brand, Palette.brandSoft)
         case "Claim": return ("wonsign.circle.fill", Palette.up, Palette.badSoft)
         case "Subscribe": return ("plus.circle.fill", Palette.brand, Palette.brandSoft)
+        case "ApproveIssuance": return ("checkmark.shield.fill", Palette.brand, Palette.brandSoft)
+        case "FinalizeOffering":
+            return item.text.contains("취소")
+                ? ("xmark.circle.fill", Palette.bad, Palette.badSoft)
+                : ("flag.checkered", Palette.good, Palette.goodSoft)
+        case "SettleSubscription":
+            return item.text.contains("배정")
+                ? ("square.stack.3d.up.fill", Palette.brand, Palette.brandSoft)
+                : ("arrow.uturn.backward.circle.fill", Palette.sub, Palette.sunken)
+        case "AttestSupply": return ("equal.circle.fill", Palette.good, Palette.goodSoft)
+        case "SetRestriction": return ("lock.fill", Palette.warn, Palette.warnSoft)
         case "TransferUnits": return ("arrow.left.arrow.right.circle.fill", Palette.sub, Palette.sunken)
         case "ForceTransfer": return ("exclamationmark.arrow.circlepath", Palette.warn, Palette.warnSoft)
         case "SetInvestor": return ("person.crop.circle.badge.checkmark", Palette.sub, Palette.sunken)
@@ -315,6 +379,8 @@ struct ActivityRow: View {
             }
         }
         .padding(.vertical, 10)
+        // One element per record, so VoiceOver reads it in one go.
+        .accessibilityElement(children: .combine)
     }
 }
 

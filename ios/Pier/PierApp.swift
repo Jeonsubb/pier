@@ -18,9 +18,10 @@ enum AppTab: Hashable {
 }
 
 /// Where a tap on a product leads: its page, optionally on a given section.
+/// Without one, the page opens where it matters for the product's stage.
 struct AssetRoute: Hashable {
     var id: Int
-    var section: DetailSection = .performance
+    var section: DetailSection? = nil
 }
 
 struct RootView: View {

@@ -26,9 +26,9 @@ struct NewsView: View {
         Group {
             if let state = store.state {
                 Screen {
-                    SectionHeader(title: "검증 현황")
+                    SectionHeader(title: "상품 현황")
                     ForEach(state.assets) { asset in
-                        NavigationLink(value: AssetRoute(id: asset.id, section: .verification)) {
+                        NavigationLink(value: AssetRoute(id: asset.id, section: asset.isOperating ? .verification : .info)) {
                             PipelineCard(asset: asset)
                         }
                         .buttonStyle(.plain)
@@ -63,9 +63,22 @@ struct NewsView: View {
     }
 }
 
-/// Where each product's reports stand between submission and payout.
+/// Where each product stands: its issuance while it is being issued,
+/// then its reports between submission and payout.
 private struct PipelineCard: View {
     var asset: Asset
+
+    private var subtitle: String {
+        switch asset.stage {
+        case .operating:
+            return asset.pendingCount == 0 ? "제출된 실적이 모두 정산됐어요" : "처리 중인 실적 \(asset.pendingCount)건"
+        case .review: return "서류 \(asset.docs.count)건 제출 · 발행 심사 중"
+        case .upcoming: return "청약 시작 \(Fmt.deadline(asset.offeringStart))"
+        case .offering: return "청약 마감 \(Fmt.deadline(asset.offeringEnd))"
+        case .closing: return "청약 기간 종료 · 배정 대기"
+        case .cancelled: return "최소 모집 미달 · 청약금 전액 환불"
+        }
+    }
 
     var body: some View {
         Card(padding: 16) {
@@ -76,34 +89,49 @@ private struct PipelineCard: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
-                    Text(asset.pendingCount == 0 ? "제출된 실적이 모두 정산됐어요" : "처리 중인 실적 \(asset.pendingCount)건")
+                    Text(subtitle)
                         .font(Typo.caption)
                         .foregroundStyle(Palette.dim)
                 }
                 Spacer()
+                StageChip(asset: asset, withTime: false)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.dim)
             }
-            HStack(spacing: 8) {
-                stage("검증 대기", asset.waiting.submitted, tone: Palette.sub)
-                stage("확인 필요", asset.waiting.flagged, tone: Palette.warn)
-                stage("정산 대기", asset.waiting.verified, tone: Palette.good)
-                stage("정산 완료", asset.settledReports.count, tone: Palette.brand)
+            if asset.isOperating {
+                HStack(spacing: 8) {
+                    stage("검증 대기", "\(asset.waiting.submitted)", active: asset.waiting.submitted > 0, tone: Palette.sub)
+                    stage("확인 필요", "\(asset.waiting.flagged)", active: asset.waiting.flagged > 0, tone: Palette.warn)
+                    stage("정산 대기", "\(asset.waiting.verified)", active: asset.waiting.verified > 0, tone: Palette.good)
+                    stage("정산 완료", "\(asset.settledReports.count)", active: !asset.settledReports.isEmpty, tone: Palette.brand)
+                }
+                .padding(.top, 12)
+            } else if asset.stage != .review {
+                HStack(spacing: 8) {
+                    stage("청약자", "\(asset.subscriberCount)명", active: asset.subscriberCount > 0, tone: Palette.ink)
+                    stage(asset.subscriptionRatio > 1 ? "경쟁률" : "청약률",
+                          asset.subscriptionRatio > 1 ? String(format: "%.2f : 1", asset.subscriptionRatio) : "\(Int((asset.subscriptionRatio * 100).rounded()))%",
+                          active: asset.unitsRequested > 0, tone: Palette.brand)
+                    stage("최소 모집", "\(Int((asset.minRatio * 100).rounded()))%", active: false, tone: Palette.ink)
+                    stage("마감", asset.stage == .offering ? Fmt.timeLeft(asset.offeringEnd) : "종료", active: asset.stage == .offering, tone: Palette.brand)
+                }
+                .padding(.top, 12)
             }
-            .padding(.top, 12)
         }
     }
 
-    private func stage(_ label: String, _ count: Int, tone: Color) -> some View {
+    private func stage(_ label: String, _ figure: String, active: Bool, tone: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Palette.dim)
-            Text("\(count)")
+            Text(figure)
                 .font(.system(size: 18, weight: .bold))
                 .monospacedDigit()
-                .foregroundStyle(count > 0 ? tone : Palette.dim.opacity(0.6))
+                .foregroundStyle(active ? tone : Palette.dim.opacity(0.6))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .contentTransition(.numericText())
         }
         .padding(.horizontal, 10)

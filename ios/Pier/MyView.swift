@@ -15,7 +15,7 @@ struct MyView: View {
         func matches(_ item: Activity) -> Bool {
             switch self {
             case .all: return true
-            case .subscribe: return item.kind == "Subscribe"
+            case .subscribe: return item.kind == "Subscribe" || item.kind == "SettleSubscription"
             case .dividend: return item.kind == "Claim"
             case .transfer: return item.kind == "TransferUnits" || item.kind == "ForceTransfer"
             }
@@ -37,6 +37,9 @@ struct MyView: View {
         for (i, holding) in state.portfolio.holdings.filter({ $0.units > 0 }).enumerated() {
             guard let asset = store.asset(holding.assetId) else { continue }
             out.append(Slice(id: "asset-\(asset.id)", name: asset.name, amount: holding.units * asset.unitPrice, color: tones[i % tones.count]))
+        }
+        if state.portfolio.pendingSubscriptions > 0 {
+            out.append(Slice(id: "escrow", name: "청약 대기금", amount: state.portfolio.pendingSubscriptions, color: Palette.brand.opacity(0.35)))
         }
         if state.portfolio.balance > 0 {
             out.append(Slice(id: "cash", name: "예치금", amount: state.portfolio.balance, color: Palette.dim.opacity(0.45)))
@@ -110,6 +113,11 @@ struct MyView: View {
                             StatTile(label: "투자 원금", value: Fmt.won(p.invested))
                             StatTile(label: "예치금", value: Fmt.won(p.balance))
                         }
+                        if p.pendingSubscriptions > 0 {
+                            InfoRow(label: "청약 대기금 · 마감 후 배정", value: Fmt.won(p.pendingSubscriptions), valueColor: Palette.brand)
+                                .padding(.horizontal, 4)
+                                .padding(.top, 6)
+                        }
                     }
 
                     Card {
@@ -155,6 +163,28 @@ struct MyView: View {
                         }
                     }
 
+                    if !p.subscriptions.isEmpty {
+                        SectionHeader(title: "청약 내역")
+                        Card(padding: 16) {
+                            let ordered = p.subscriptions.sorted { a, b in
+                                if a.settled != b.settled { return !a.settled }
+                                return a.assetId > b.assetId
+                            }
+                            ForEach(ordered) { subscription in
+                                if let asset = store.asset(subscription.assetId) {
+                                    NavigationLink(value: AssetRoute(id: asset.id)) {
+                                        SubscriptionRow(asset: asset, subscription: subscription)
+                                    }
+                                    .buttonStyle(.plain)
+                                    if subscription.id != ordered.last?.id {
+                                        Hairline()
+                                    }
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("subscription-list")
+                    }
+
                     SectionHeader(title: "거래 내역")
                     Card(padding: 16) {
                         HStack(spacing: 8) {
@@ -197,6 +227,59 @@ struct MyView: View {
     }
 }
 
+/// One subscription and where it stands: waiting for the close, allocated, or refunded.
+private struct SubscriptionRow: View {
+    var asset: Asset
+    var subscription: Subscription
+
+    private var state: (String, String?, Chip.Tone) {
+        if !subscription.settled {
+            switch asset.stage {
+            case .offering: return ("접수됨", "마감 \(Fmt.timeLeft(asset.offeringEnd))", .brand)
+            case .cancelled: return ("발행 취소", "환불 대기", .bad)
+            default: return ("배정 대기", nil, .warn)
+            }
+        }
+        if subscription.allocated > 0 {
+            return ("\(Fmt.units(subscription.allocated)) 배정",
+                    subscription.refunded > 0 ? "\(Fmt.won(subscription.refunded)) 환불" : nil,
+                    .good)
+        }
+        if asset.stage == .cancelled { return ("발행 취소", "전액 환불", .bad) }
+        return ("배정 없음", "전액 환불", .neutral)
+    }
+
+    var body: some View {
+        let s = state
+        HStack(spacing: 12) {
+            Thumb(asset: asset, size: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(asset.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                Text("\(Fmt.units(subscription.requested)) 청약 · \(Fmt.won(subscription.paid))")
+                    .font(.system(size: 13))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.dim)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 4) {
+                Chip(text: s.0, tone: s.2)
+                if let detail = s.1 {
+                    Text(detail)
+                        .font(Typo.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.dim)
+                }
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 10)
+        .contentShape(.rect)
+    }
+}
+
 private struct HoldingCard: View {
     @EnvironmentObject private var store: Store
     var asset: Asset
@@ -209,6 +292,23 @@ private struct HoldingCard: View {
                 HoldingRow(asset: asset, holding: holding)
             }
             .buttonStyle(.plain)
+            if holding.locked > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("처분제한 \(Fmt.units(holding.locked))")
+                    Text("· 질권·압류로 이전할 수 없어요")
+                        .foregroundStyle(Palette.dim)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.warn)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.warnSoft, in: .rect(cornerRadius: 10))
+                .padding(.top, 4)
+                .accessibilityIdentifier("locked-\(asset.id)")
+            }
             HStack(spacing: 8) {
                 StatTile(label: "배당수익률", value: Fmt.yield(asset), valueColor: asset.annualYield == nil ? Palette.dim : Palette.up)
                 StatTile(label: "누적 배당", value: Fmt.won(holding.earned))
