@@ -151,6 +151,449 @@
       "args": []
     },
     {
+      "name": "buy_listing",
+      "docs": [
+        "An approved investor buys from a listing. Payment and units move in the",
+        "same instruction, so either both happen or neither does. The asset, as",
+        "permanent delegate, moves the units the seller listed."
+      ],
+      "discriminator": [
+        115,
+        149,
+        42,
+        108,
+        44,
+        49,
+        140,
+        153
+      ],
+      "accounts": [
+        {
+          "name": "buyer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "seller",
+          "relations": [
+            "listing"
+          ]
+        },
+        {
+          "name": "buyer_record",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  118,
+                  101,
+                  115,
+                  116,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "buyer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "seller_record",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  118,
+                  101,
+                  115,
+                  116,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "seller"
+              }
+            ]
+          }
+        },
+        {
+          "name": "asset",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "listing",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  105,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "seller"
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit_mint"
+        },
+        {
+          "name": "seller_units",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "seller"
+              },
+              {
+                "kind": "account",
+                "path": "token_2022_program"
+              },
+              {
+                "kind": "account",
+                "path": "unit_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "buyer_units",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "buyer"
+              },
+              {
+                "kind": "account",
+                "path": "token_2022_program"
+              },
+              {
+                "kind": "account",
+                "path": "unit_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "seller_position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "seller"
+              }
+            ]
+          }
+        },
+        {
+          "name": "buyer_position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "buyer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "payout_mint"
+        },
+        {
+          "name": "buyer_payout",
+          "writable": true
+        },
+        {
+          "name": "seller_payout",
+          "writable": true
+        },
+        {
+          "name": "token_2022_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        },
+        {
+          "name": "payout_token_program"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "units",
+          "type": "u64"
+        },
+        {
+          "name": "max_price",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "cancel_listing",
+      "docs": [
+        "The seller withdraws the listing."
+      ],
+      "discriminator": [
+        41,
+        183,
+        50,
+        232,
+        230,
+        233,
+        157,
+        70
+      ],
+      "accounts": [
+        {
+          "name": "seller",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "asset",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "seller"
+              }
+            ]
+          }
+        },
+        {
+          "name": "listing",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  105,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "seller"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "claim",
       "docs": [
         "A holder collects everything credited to their units so far."
@@ -845,10 +1288,222 @@
       ]
     },
     {
+      "name": "list_units",
+      "docs": [
+        "A holder offers units for sale at a fixed price per unit. The units stay",
+        "in the holder's account but cannot be moved elsewhere while listed."
+      ],
+      "discriminator": [
+        73,
+        97,
+        182,
+        205,
+        45,
+        92,
+        16,
+        67
+      ],
+      "accounts": [
+        {
+          "name": "seller",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "seller_record",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  110,
+                  118,
+                  101,
+                  115,
+                  116,
+                  111,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "seller"
+              }
+            ]
+          }
+        },
+        {
+          "name": "asset",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "seller"
+              }
+            ]
+          }
+        },
+        {
+          "name": "listing",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  108,
+                  105,
+                  115,
+                  116,
+                  105,
+                  110,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "seller"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "units",
+          "type": "u64"
+        },
+        {
+          "name": "price",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "redeem_asset",
+      "docs": [
+        "At maturity the issuer pays in the final amount (for example the",
+        "residual value of the equipment), which is credited to all units like a",
+        "last dividend. The asset is closed for new reports and trading."
+      ],
+      "discriminator": [
+        209,
+        90,
+        40,
+        93,
+        58,
+        93,
+        100,
+        158
+      ],
+      "accounts": [
+        {
+          "name": "issuer",
+          "signer": true,
+          "relations": [
+            "asset"
+          ]
+        },
+        {
+          "name": "asset",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "payout_mint"
+        },
+        {
+          "name": "payer_payout",
+          "writable": true
+        },
+        {
+          "name": "payout_vault",
+          "writable": true
+        },
+        {
+          "name": "payout_token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "final_amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "resolve_report",
       "docs": [
-        "The verifier closes a flagged report: either rejects it, or accepts it",
-        "with corrected figures."
+        "Verifiers close a flagged report: either reject it, or accept it with",
+        "corrected figures. A quorum of verifiers must sign the same transaction;",
+        "the extra signers come as remaining accounts."
       ],
       "discriminator": [
         78,
@@ -863,10 +1518,7 @@
       "accounts": [
         {
           "name": "verifier",
-          "signer": true,
-          "relations": [
-            "asset"
-          ]
+          "signer": true
         },
         {
           "name": "asset",
@@ -946,6 +1598,151 @@
           }
         }
       ]
+    },
+    {
+      "name": "retire_units",
+      "docs": [
+        "After redemption, anyone may retire a holder's units: what they earned",
+        "stays claimable, and the tokens are burned by the asset as permanent",
+        "delegate."
+      ],
+      "discriminator": [
+        142,
+        127,
+        51,
+        60,
+        234,
+        56,
+        222,
+        96
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "holder"
+        },
+        {
+          "name": "asset",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "unit_mint",
+          "writable": true
+        },
+        {
+          "name": "holder_units",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "holder"
+              },
+              {
+                "kind": "account",
+                "path": "token_2022_program"
+              },
+              {
+                "kind": "account",
+                "path": "unit_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "position",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  115,
+                  105,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "account",
+                "path": "holder"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_2022_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        }
+      ],
+      "args": []
     },
     {
       "name": "set_investor",
@@ -1618,6 +2415,10 @@
           }
         },
         {
+          "name": "instructions",
+          "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
         }
@@ -2053,9 +2854,10 @@
     {
       "name": "verify_report",
       "docs": [
-        "The verifier attests an independent reference value. The program compares",
-        "it with the reported value: within tolerance the report is verified,",
-        "otherwise it is flagged and cannot be settled until resolved."
+        "A verifier attests an independent reference value. Once `quorum`",
+        "verifiers have attested, the program takes the median as the reference",
+        "and compares it with the reported value: within tolerance the report is",
+        "verified, otherwise it is flagged and cannot be settled until resolved."
       ],
       "discriminator": [
         166,
@@ -2070,10 +2872,7 @@
       "accounts": [
         {
           "name": "verifier",
-          "signer": true,
-          "relations": [
-            "asset"
-          ]
+          "signer": true
         },
         {
           "name": "asset",
@@ -2260,6 +3059,19 @@
       ]
     },
     {
+      "name": "Listing",
+      "discriminator": [
+        218,
+        32,
+        50,
+        73,
+        43,
+        134,
+        26,
+        58
+      ]
+    },
+    {
       "name": "Platform",
       "discriminator": [
         77,
@@ -2324,6 +3136,19 @@
         185,
         154,
         4
+      ]
+    },
+    {
+      "name": "AssetRedeemed",
+      "discriminator": [
+        106,
+        239,
+        232,
+        244,
+        21,
+        191,
+        83,
+        153
       ]
     },
     {
@@ -2392,6 +3217,32 @@
       ]
     },
     {
+      "name": "Listed",
+      "discriminator": [
+        243,
+        173,
+        136,
+        195,
+        125,
+        241,
+        12,
+        99
+      ]
+    },
+    {
+      "name": "ListingCancelled",
+      "discriminator": [
+        11,
+        46,
+        163,
+        10,
+        103,
+        80,
+        139,
+        194
+      ]
+    },
+    {
       "name": "OfferingFinalized",
       "discriminator": [
         220,
@@ -2402,6 +3253,19 @@
         30,
         2,
         36
+      ]
+    },
+    {
+      "name": "ReportAttested",
+      "discriminator": [
+        211,
+        25,
+        116,
+        220,
+        193,
+        39,
+        39,
+        155
       ]
     },
     {
@@ -2506,6 +3370,32 @@
         126,
         234,
         123
+      ]
+    },
+    {
+      "name": "Traded",
+      "discriminator": [
+        225,
+        202,
+        73,
+        175,
+        147,
+        43,
+        160,
+        150
+      ]
+    },
+    {
+      "name": "UnitsRetired",
+      "discriminator": [
+        243,
+        165,
+        147,
+        2,
+        102,
+        207,
+        58,
+        249
       ]
     },
     {
@@ -2637,6 +3527,56 @@
       "code": 6022,
       "name": "MissingDocuments",
       "msg": "No documents were filed"
+    },
+    {
+      "code": 6023,
+      "name": "MeterSignatureMissing",
+      "msg": "The report carries no signature from the asset's meter"
+    },
+    {
+      "code": 6024,
+      "name": "MeterSignatureMismatch",
+      "msg": "The meter signature does not match this report"
+    },
+    {
+      "code": 6025,
+      "name": "NotAVerifier",
+      "msg": "This key is not one of the asset's verifiers"
+    },
+    {
+      "code": 6026,
+      "name": "AlreadyAttested",
+      "msg": "This verifier already attested the report"
+    },
+    {
+      "code": 6027,
+      "name": "QuorumNotMet",
+      "msg": "Not enough verifiers signed"
+    },
+    {
+      "code": 6028,
+      "name": "UnitsListed",
+      "msg": "These units are offered for sale"
+    },
+    {
+      "code": 6029,
+      "name": "PriceTooHigh",
+      "msg": "The listing price is above the buyer's limit"
+    },
+    {
+      "code": 6030,
+      "name": "SelfTrade",
+      "msg": "A holder cannot buy their own listing"
+    },
+    {
+      "code": 6031,
+      "name": "NotMatured",
+      "msg": "The asset has not reached maturity"
+    },
+    {
+      "code": 6032,
+      "name": "NothingToRetire",
+      "msg": "No units to retire"
     }
   ],
   "types": [
@@ -2806,12 +3746,47 @@
             "type": "u32"
           },
           {
-            "name": "verifier",
-            "type": "pubkey"
+            "name": "verifiers",
+            "docs": [
+              "Independent verifiers. A report needs `quorum` of them to attest."
+            ],
+            "type": {
+              "vec": "pubkey"
+            }
+          },
+          {
+            "name": "quorum",
+            "type": "u8"
           },
           {
             "name": "reporter",
             "type": "pubkey"
+          },
+          {
+            "name": "meter",
+            "docs": [
+              "The device key of the asset's meter. Every report must carry its signature."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "maturity_at",
+            "docs": [
+              "After this time the issuer may redeem the asset and retire the units."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "redeemed_at",
+            "type": "i64"
+          },
+          {
+            "name": "redemption_amount",
+            "type": "u64"
+          },
+          {
+            "name": "units_retired",
+            "type": "u64"
           },
           {
             "name": "metric_unit",
@@ -2924,6 +3899,45 @@
       }
     },
     {
+      "name": "AssetRedeemed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "final_amount",
+            "type": "u64"
+          },
+          {
+            "name": "units",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Attestation",
+      "docs": [
+        "One verifier's independent reference value for a report."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "verifier",
+            "type": "pubkey"
+          },
+          {
+            "name": "reference",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "Claimed",
       "type": {
         "kind": "struct",
@@ -3008,12 +4022,26 @@
             "type": "u64"
           },
           {
-            "name": "verifier",
-            "type": "pubkey"
+            "name": "verifiers",
+            "type": {
+              "vec": "pubkey"
+            }
+          },
+          {
+            "name": "quorum",
+            "type": "u8"
           },
           {
             "name": "reporter",
             "type": "pubkey"
+          },
+          {
+            "name": "meter",
+            "type": "pubkey"
+          },
+          {
+            "name": "maturity_at",
+            "type": "i64"
           },
           {
             "name": "metric_unit",
@@ -3202,6 +4230,85 @@
       }
     },
     {
+      "name": "Listed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "seller",
+            "type": "pubkey"
+          },
+          {
+            "name": "units",
+            "type": "u64"
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Listing",
+      "docs": [
+        "A holder's offer to sell units at a fixed price per unit."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "seller",
+            "type": "pubkey"
+          },
+          {
+            "name": "units",
+            "type": "u64"
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ListingCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "seller",
+            "type": "pubkey"
+          },
+          {
+            "name": "units",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "OfferingFinalized",
       "type": {
         "kind": "struct",
@@ -3285,6 +4392,13 @@
             "type": "u64"
           },
           {
+            "name": "listed",
+            "docs": [
+              "Units offered for sale in a listing. They cannot be transferred elsewhere."
+            ],
+            "type": "u64"
+          },
+          {
             "name": "reward_debt",
             "type": "u128"
           },
@@ -3358,9 +4472,26 @@
           {
             "name": "reference",
             "docs": [
-              "Independent reference value attested by the verifier."
+              "Final reference value, taken from the verifiers' attestations once the quorum is met."
             ],
             "type": "u64"
+          },
+          {
+            "name": "attestations",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "Attestation"
+                }
+              }
+            }
+          },
+          {
+            "name": "meter_signed",
+            "docs": [
+              "The meter's signature over this report was checked on submission."
+            ],
+            "type": "bool"
           },
           {
             "name": "deviation_bps",
@@ -3397,6 +4528,38 @@
           },
           {
             "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ReportAttested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "index",
+            "type": "u64"
+          },
+          {
+            "name": "verifier",
+            "type": "pubkey"
+          },
+          {
+            "name": "reference",
+            "type": "u64"
+          },
+          {
+            "name": "count",
+            "type": "u8"
+          },
+          {
+            "name": "quorum",
             "type": "u8"
           }
         ]
@@ -3711,6 +4874,58 @@
           {
             "name": "at",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Traded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "seller",
+            "type": "pubkey"
+          },
+          {
+            "name": "buyer",
+            "type": "pubkey"
+          },
+          {
+            "name": "units",
+            "type": "u64"
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UnitsRetired",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "holder",
+            "type": "pubkey"
+          },
+          {
+            "name": "units",
+            "type": "u64"
           }
         ]
       }

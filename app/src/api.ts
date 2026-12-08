@@ -14,6 +14,8 @@ import {
   giveTestWon,
   hexOf,
   keypairOf,
+  meterOf,
+  verifierKeys,
   nameOfWallet,
   payoutMint,
   reader,
@@ -80,7 +82,9 @@ export async function ensureFees(name: string) {
 export function signersOf(name: string, body: any): string[] {
   if (name === "faucet") return ["admin"];
   if (name === "process/submit") return ["reporter"];
-  if (name === "process/verify" || name === "process/resolve") return ["verifier"];
+  if (name === "process/verify" || name === "process/resolve") return ["verifier", "verifier2"];
+  if (name === "process/redeem") return ["issuer", "admin"];
+  if (name === "process/retire") return ["admin"];
   if (name === "process/settle") return ["issuer", "admin"];
   if (name === "process/investor") return ["kyc"];
   if (name === "process/force" || name === "process/restrict" || name === "process/finalize") return ["admin"];
@@ -93,7 +97,7 @@ export const templateList = templates.map((t, i) => ({ id: i, label: t.label, na
 
 /** Names of the filed document kinds, by code. */
 export const docKindNames = ["증권신고서", "투자설명서", "기초자산 실사·감정 보고서", "신탁계약서", "운영·절감 계약서"];
-export const assetStatusNames = ["심사 대기", "청약", "운용 중", "발행 취소"];
+export const assetStatusNames = ["심사 대기", "청약", "운용 중", "발행 취소", "상환 완료"];
 
 export type ActionResponse =
   | { ok: true; warn: boolean; text: string; signature: string | null; explorer: string | null }
@@ -119,7 +123,9 @@ export async function perform(name: string, body: any): Promise<ActionResponse> 
   }
 }
 
-function assetJson(a: AssetView, supply: number | null) {
+type ListingJson = { seller: string; sellerLabel: string; units: number; price: number; updatedAt: number };
+
+function assetJson(a: AssetView, supply: number | null, listings: ListingJson[] = []) {
   const raw = a.raw;
   return {
     id: a.id,
@@ -168,7 +174,15 @@ function assetJson(a: AssetView, supply: number | null) {
     totalToInvestors: num(raw.totalToInvestors),
     totalMetricVerified: num(raw.totalMetricVerified),
     issuer: nameOfWallet(raw.issuer),
-    verifier: nameOfWallet(raw.verifier),
+    verifiers: a.verifiers,
+    quorum: a.quorum,
+    meter: a.meter,
+    maturityAt: a.maturityAt,
+    redeemedAt: a.redeemedAt,
+    redemptionAmount: a.redemptionAmount,
+    unitsRetired: a.unitsRetired,
+    /** Open sell orders from holders, cheapest first. */
+    listings,
     unitMint: raw.unitMint.toBase58(),
     docHash: hexOf(raw.docHash),
     explorer: explorerUrl("address", a.key.toBase58()),
@@ -188,6 +202,8 @@ function assetJson(a: AssetView, supply: number | null) {
       submittedAt: r.submittedAt,
       verifiedAt: r.verifiedAt,
       settledAt: r.settledAt,
+      attestations: r.attestations,
+      meterSigned: r.meterSigned,
       explorer: explorerUrl("address", r.key.toBase58()),
     })),
   };
@@ -227,6 +243,25 @@ export async function getState(accountId: string) {
         return Number((await connection.getTokenSupply(asset.raw.unitMint)).value.amount);
       } catch {
         return null;
+      }
+    }),
+  );
+  const listingsByAsset = await Promise.all(
+    assets.map(async (asset) => {
+      if (asset.status !== AssetStatus.Issued) return [];
+      try {
+        return (await reader.fetchListings(asset.key))
+          .filter((l) => num(l.account.units) > 0)
+          .map((l) => ({
+            seller: l.account.seller.toBase58(),
+            sellerLabel: nameOfWallet(l.account.seller),
+            units: num(l.account.units),
+            price: num(l.account.price),
+            updatedAt: num(l.account.updatedAt),
+          }))
+          .sort((x, y) => x.price - y.price);
+      } catch {
+        return [];
       }
     }),
   );
@@ -275,11 +310,12 @@ export async function getState(accountId: string) {
         assetId: h.asset.id,
         units: h.units,
         locked: h.locked,
+        listed: h.listed,
         claimable: h.claimable,
         claimed: h.claimed,
       })),
     },
-    assets: assets.map((a, i) => assetJson(a, supplies[i])),
+    assets: assets.map((a, i) => assetJson(a, supplies[i], listingsByAsset[i])),
     now: await chainNow(),
     holders,
     activity: activity.map((a) => ({
@@ -375,7 +411,49 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
   },
 
   // ----- the other participants -----
-  "process/submit": async ({ assetId, inflate }) => submitNextReport(await assetById(assetId), Boolean(inflate)),
+  "process/submit": async ({ assetId, inflate, tamper }) =>
+    submitNextReport(await assetById(assetId), Boolean(inflate), Boolean(tamper)),
+  // ----- trading between holders -----
+  list: async ({ account, assetId, units: n, price }) => {
+    const asset = await assetById(assetId);
+    const signature = await clientFor(known(account)).listUnits(asset.key, Number(n), Number(price));
+    return { text: `${units(n)}를 1좌 ${won(Number(price))}에 매도 주문했습니다`, signature };
+  },
+  "cancel-listing": async ({ account, assetId }) => {
+    const asset = await assetById(assetId);
+    const signature = await clientFor(known(account)).cancelListing(asset.key);
+    return { text: "매도 주문을 취소했습니다", signature };
+  },
+  buy: async ({ account, assetId, seller, units: n, maxPrice }) => {
+    const asset = await assetById(assetId);
+    const sellerKey = new PublicKey(String(seller));
+    const listing = await reader.fetchListing(asset.key, sellerKey);
+    if (!listing) throw new Error("매도 주문을 찾지 못했습니다.");
+    const price = Number(maxPrice || num(listing.price));
+    const signature = await clientFor(known(account)).buyListing(asset.key, sellerKey, Number(n), price);
+    return { text: `${units(n)}를 샀습니다. 대금과 수익권이 한 거래에서 함께 오갔습니다`, signature };
+  },
+  // ----- maturity -----
+  "process/redeem": async ({ assetId, amount }) => {
+    const asset = await assetById(assetId);
+    const finalAmount = Math.max(0, Number(amount || 0));
+    if (finalAmount > 0) await giveTestWon(walletOf("issuer"), finalAmount);
+    const signature = await clientFor("issuer").redeemAsset(asset.key, finalAmount);
+    return { text: `만기 상환을 했습니다. ${won(finalAmount)}이 보유 좌수대로 배분됩니다`, signature };
+  },
+  "process/retire": async ({ assetId }) => {
+    const asset = await assetById(assetId);
+    let signature: string | undefined;
+    let total = 0;
+    for (const p of await reader.fetchPositions(asset.key)) {
+      if (num(p.account.units) > 0) {
+        signature = await clientFor("admin").retireUnits(asset.key, p.account.investor);
+        total += num(p.account.units);
+      }
+    }
+    if (!signature) throw new Error("NothingToRetire");
+    return { text: `수익권 ${units(total)}를 소각했습니다. 받을 배당은 그대로 남아 있습니다`, signature };
+  },
   "process/verify": async ({ assetId, index }) => {
     const asset = await assetById(assetId);
     const result = await verifyReport(asset, reportOf(asset, index));
@@ -454,7 +532,7 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
     );
     return { text: `${units(n)}를 강제 이전했습니다`, signature };
   },
-  "process/new-asset": async ({ template, name, totalUnits, minutes }) => {
+  "process/new-asset": async ({ template, name, totalUnits, minutes, maturityMinutes }) => {
     const t = templates[Number(template)] ?? templates[0];
     const title = String(name || t.name).slice(0, 30);
     const hash = await sha256Hex(JSON.stringify({ title, location: t.location }));
@@ -466,6 +544,10 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
     const now = await chainNow();
     // A short period lets one person watch the whole issuance; otherwise a week.
     const length = Math.max(1, Number(minutes || 3)) * 60;
+    // Short demo offerings also mature soon, so redemption can be watched too.
+    const maturity = now + length + Math.max(1, Number(maturityMinutes || (length <= 600 ? 10 : 60 * 24 * 365 * 20))) * 60;
+    const platform = await reader.fetchPlatform();
+    const nextId = num(platform?.assetCount);
     const result = await clientFor("issuer").createAsset(
       {
         assetType: t.assetType,
@@ -481,8 +563,11 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
         unitPrice: 10_000,
         totalUnits: total,
         retailCapUnits: 2_000,
-        verifier: walletOf("verifier"),
+        verifiers: verifierKeys.map((k) => walletOf(k)),
+        quorum: 2,
         reporter: walletOf("reporter"),
+        meter: meterOf(nextId).publicKey,
+        maturityAt: maturity,
         metricUnit: t.metricUnit,
         toleranceBps: t.toleranceBps,
         investorShareBps: t.investorShareBps,

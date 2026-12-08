@@ -20,6 +20,7 @@ import {
   sendAndConfirmTransaction,
 } from "@solana/web3.js";
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo } from "@solana/spl-token";
+import { demoMeter } from "../sdk/demo";
 import {
   AssetStatus,
   AssetType,
@@ -66,6 +67,8 @@ const ROLES = [
   "registrar",
   "issuer",
   "verifier",
+  "verifier2",
+  "verifier3",
   "reporter",
   "investorA",
   "investorB",
@@ -169,6 +172,12 @@ async function chainNow(): Promise<number> {
 async function waitUntil(ts: number) {
   while ((await chainNow()) < ts) await new Promise((r) => setTimeout(r, 1500));
 }
+/** The id the next registered asset will get, for deriving its demo meter. */
+async function nextAssetId(client: PierClient): Promise<number> {
+  const platform = await client.fetchPlatform();
+  return Number(platform?.assetCount ?? 0);
+}
+
 const kstEndOfDay = (isoDate: string) => Math.floor(new Date(`${isoDate}T23:59:59+09:00`).getTime() / 1000);
 
 async function main() {
@@ -183,8 +192,8 @@ async function main() {
   // On a public network SOL is scarce: the platform key gets enough to top up the
   // others while people use the web demo, and the funder keeps room for an upgrade.
   const solPerRole: Partial<Record<Role, number>> = IS_LOCAL
-    ? { admin: 0.3, issuer: 0.3, reporter: 0.15, verifier: 0.1 }
-    : { admin: 0.6, issuer: 0.4, reporter: 0.3, verifier: 0.15 };
+    ? { admin: 0.5, issuer: 0.5, reporter: 1, verifier: 0.2, verifier2: 0.2 }
+    : { admin: 0.45, issuer: 0.35, reporter: 0.4, verifier: 0.1, verifier2: 0.1, verifier3: 0.03 };
   const otherSol = IS_LOCAL ? 0.08 : 0.06;
   for (const role of ROLES) await fundSol(funder, keys[role].publicKey, solPerRole[role] ?? otherSol);
 
@@ -271,7 +280,10 @@ async function main() {
       unitPrice: 10_000,
       totalUnits: 60_000,
       retailCapUnits: 2_000,
-      verifier: keys.verifier.publicKey,
+      verifiers: [keys.verifier.publicKey, keys.verifier2.publicKey, keys.verifier3.publicKey],
+      quorum: 2,
+      meter: demoMeter(PROGRAM_ID, await nextAssetId(as("admin"))).publicKey,
+      maturityAt: kstEndOfDay("2046-12-08"),
       reporter: keys.reporter.publicKey,
       metricUnit: MetricUnit.WattHour,
       toleranceBps: 1_000,
@@ -363,7 +375,10 @@ async function main() {
       unitPrice: 10_000,
       totalUnits: 300_000,
       retailCapUnits: 2_000,
-      verifier: keys.verifier.publicKey,
+      verifiers: [keys.verifier.publicKey, keys.verifier2.publicKey, keys.verifier3.publicKey],
+      quorum: 2,
+      meter: demoMeter(PROGRAM_ID, await nextAssetId(as("admin"))).publicKey,
+      maturityAt: kstEndOfDay("2046-12-08"),
       reporter: keys.reporter.publicKey,
       metricUnit: MetricUnit.FuelKilogram,
       toleranceBps: 2_500,
@@ -453,7 +468,7 @@ async function main() {
       revenue,
       dataHash: dataFile.hash,
       dataUri: dataFile.uri,
-    });
+    }, demoMeter(PROGRAM_ID, Number(solar.id)));
     entry.reportIndex = Number(submitted.index);
     if (plan === "await-verify") continue;
 
@@ -467,6 +482,7 @@ async function main() {
       expectedWh: expected,
     });
     await as("verifier").verifyReport(solar.asset, submitted.index, expected, evidence.hash, evidence.uri);
+    await as("verifier2").verifyReport(solar.asset, submitted.index, expected, evidence.hash, evidence.uri);
     if (plan === "inflated-open" || plan === "await-settle") continue;
     if (plan === "inflated-resolved") {
       // The verifier accepts the period at the independently computed value.
@@ -477,6 +493,7 @@ async function main() {
         expected,
         revenueFor(site, expected),
         sha256(`corrected to reference for ${day}`),
+        [keys.verifier2], // a correction needs two of the three verifiers
       );
       entry.correctedWh = expected;
       entry.revenue = revenueFor(site, expected);
@@ -516,7 +533,7 @@ async function main() {
       revenue,
       dataHash: dataFile.hash,
       dataUri: dataFile.uri,
-    });
+    }, demoMeter(PROGRAM_ID, Number(ship.id)));
     entry.reportIndex = Number(submitted.index);
     if (plan === "await-verify") continue;
     const evidence = writeJson(`ship/${leg.id}.evidence.json`, {
@@ -528,6 +545,7 @@ async function main() {
       expectedSavingKg: expected,
     });
     await as("verifier").verifyReport(ship.asset, submitted.index, expected, evidence.hash, evidence.uri);
+    await as("verifier2").verifyReport(ship.asset, submitted.index, expected, evidence.hash, evidence.uri);
     if (plan === "inflated-open") continue;
     await giveWon("issuer", revenue); // the charterer's saved fuel cost is paid in through the issuer
     await as("issuer").settleReport(ship.asset, submitted.index);
@@ -538,6 +556,12 @@ async function main() {
 
   // Investor A collects once, so the demo shows a claim in the history.
   await as("investorA").claim(solar.asset);
+
+  // A few sell orders, so the secondary market is not empty.
+  await as("investorB").listUnits(solar.asset, 300, 10_300);
+  await as("investorC").listUnits(solar.asset, 1_500, 10_500);
+  await as("investorC").listUnits(ship.asset, 3_000, 9_800);
+  console.log("sell orders placed");
 
   // =====================================================================
   // Asset 3: a second rooftop, open for subscription through the review week
@@ -561,7 +585,10 @@ async function main() {
       unitPrice: 10_000,
       totalUnits: 36_000,
       retailCapUnits: 2_000,
-      verifier: keys.verifier.publicKey,
+      verifiers: [keys.verifier.publicKey, keys.verifier2.publicKey, keys.verifier3.publicKey],
+      quorum: 2,
+      meter: demoMeter(PROGRAM_ID, await nextAssetId(as("admin"))).publicKey,
+      maturityAt: kstEndOfDay("2046-12-08"),
       reporter: keys.reporter.publicKey,
       metricUnit: MetricUnit.WattHour,
       toleranceBps: 1_000,
@@ -596,7 +623,10 @@ async function main() {
       unitPrice: 10_000,
       totalUnits: 120_000,
       retailCapUnits: 2_000,
-      verifier: keys.verifier.publicKey,
+      verifiers: [keys.verifier.publicKey, keys.verifier2.publicKey, keys.verifier3.publicKey],
+      quorum: 2,
+      meter: demoMeter(PROGRAM_ID, await nextAssetId(as("admin"))).publicKey,
+      maturityAt: kstEndOfDay("2046-12-08"),
       reporter: keys.reporter.publicKey,
       metricUnit: MetricUnit.FuelKilogram,
       toleranceBps: 2_500,

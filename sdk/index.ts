@@ -2,6 +2,8 @@ import { AnchorProvider, BN, Program } from "@anchor-lang/core";
 import {
   ComputeBudgetProgram,
   Connection,
+  Ed25519Program,
+  SYSVAR_INSTRUCTIONS_PUBKEY,
   Keypair,
   PublicKey,
   SystemProgram,
@@ -28,7 +30,7 @@ export const ReportStatus = {
 } as const;
 
 /** Issuance stage of an asset. */
-export const AssetStatus = { Draft: 0, Offering: 1, Issued: 2, Cancelled: 3 } as const;
+export const AssetStatus = { Draft: 0, Offering: 1, Issued: 2, Cancelled: 3, Redeemed: 4 } as const;
 /** Kinds of filed documents (only hashes go on chain). */
 export const DocKind = {
   RegistrationStatement: 0,
@@ -60,8 +62,14 @@ export type CreateAssetInput = {
   unitPrice: bigint | number;
   totalUnits: bigint | number;
   retailCapUnits: bigint | number;
-  verifier: PublicKey;
+  /** One to three independent verifiers; `quorum` of them must attest each report. */
+  verifiers: PublicKey[];
+  quorum: number;
   reporter: PublicKey;
+  /** Device key of the asset's meter; every report must carry its signature. */
+  meter: PublicKey;
+  /** Unix seconds after which the issuer may redeem the asset. */
+  maturityAt: number;
   metricUnit: number;
   toleranceBps: number;
   investorShareBps: number;
@@ -86,6 +94,33 @@ type SignerWallet = {
 };
 
 const u64 = (n: bigint | number) => new BN(n.toString());
+
+/** The bytes a meter signs for one period. Must match the program's meter_message. */
+export function meterMessage(
+  asset: PublicKey,
+  periodStart: number,
+  periodEnd: number,
+  metric: bigint | number,
+  dataHash: number[],
+): Uint8Array {
+  const out = Buffer.alloc(13 + 32 + 8 + 8 + 8 + 32);
+  let o = out.write("pier-meter-v1", 0, "ascii");
+  asset.toBuffer().copy(out, o);
+  o += 32;
+  out.writeBigInt64LE(BigInt(periodStart), o);
+  o += 8;
+  out.writeBigInt64LE(BigInt(periodEnd), o);
+  o += 8;
+  out.writeBigUInt64LE(BigInt(metric), o);
+  o += 8;
+  Buffer.from(dataHash).copy(out, o);
+  return new Uint8Array(out);
+}
+
+/** A meter's signature check over one report, to go right before submitReport. */
+export function meterSignatureInstruction(meter: Keypair, message: Uint8Array) {
+  return Ed25519Program.createInstructionWithPrivateKey({ privateKey: meter.secretKey, message });
+}
 const le8 = (n: bigint | number) => u64(n).toArrayLike(Buffer, "le", 8);
 const text = (s: string) => Buffer.from(s);
 
@@ -113,6 +148,8 @@ export const pda = {
       [text("subscription"), asset.toBuffer(), wallet.toBuffer()],
       PROGRAM_ID,
     )[0],
+  listing: (asset: PublicKey, seller: PublicKey) =>
+    PublicKey.findProgramAddressSync([text("listing"), asset.toBuffer(), seller.toBuffer()], PROGRAM_ID)[0],
   report: (asset: PublicKey, index: bigint | number) =>
     PublicKey.findProgramAddressSync(
       [text("report"), asset.toBuffer(), le8(index)],
@@ -246,8 +283,11 @@ export class PierClient {
         unitPrice: u64(input.unitPrice),
         totalUnits: u64(input.totalUnits),
         retailCapUnits: u64(input.retailCapUnits),
-        verifier: input.verifier,
+        verifiers: input.verifiers,
+        quorum: input.quorum,
         reporter: input.reporter,
+        meter: input.meter,
+        maturityAt: new BN(input.maturityAt),
         metricUnit: input.metricUnit,
         toleranceBps: input.toleranceBps,
         investorShareBps: input.investorShareBps,
@@ -425,13 +465,28 @@ export class PierClient {
 
   // ----- reports -----
 
+  /**
+   * Submits one period. `meter` signs the reported figures; the program refuses
+   * a report without that signature or with figures that differ from what was
+   * signed. `signedMetric` lets a demo show a value changed after signing.
+   */
   async submitReport(
     asset: PublicKey,
     input: SubmitReportInput,
+    meter: Keypair | null,
+    options: { signedMetric?: bigint | number } = {},
   ): Promise<{ signature: string; report: PublicKey; index: bigint }> {
     const a = await this.accounts.asset.fetch(asset);
     const index = BigInt(a.reportCount.toString());
     const report = pda.report(asset, index);
+    const pre = meter
+      ? [
+          meterSignatureInstruction(
+            meter,
+            meterMessage(asset, input.periodStart, input.periodEnd, options.signedMetric ?? input.metric, input.dataHash),
+          ),
+        ]
+      : [];
     const signature = await this.program.methods
       .submitReport({
         periodStart: new BN(input.periodStart),
@@ -445,8 +500,10 @@ export class PierClient {
         reporter: this.wallet,
         asset,
         report,
+        instructions: SYSVAR_INSTRUCTIONS_PUBKEY,
         systemProgram: SystemProgram.programId,
       })
+      .preInstructions(pre)
       .rpc();
     return { signature, report, index };
   }
@@ -464,6 +521,7 @@ export class PierClient {
       .rpc();
   }
 
+  /** Closes a flagged report. Other verifiers co-sign to meet the quorum. */
   resolveReport(
     asset: PublicKey,
     index: bigint | number,
@@ -471,10 +529,103 @@ export class PierClient {
     adjustedMetric: bigint | number,
     adjustedRevenue: bigint | number,
     evidenceHash: number[],
+    coSigners: Keypair[] = [],
   ): Promise<string> {
     return this.program.methods
       .resolveReport(approve, u64(adjustedMetric), u64(adjustedRevenue), evidenceHash)
       .accountsPartial({ verifier: this.wallet, asset, report: pda.report(asset, index) })
+      .remainingAccounts(coSigners.map((k) => ({ pubkey: k.publicKey, isSigner: true, isWritable: false })))
+      .signers(coSigners)
+      .rpc();
+  }
+
+  // ----- trading between approved holders -----
+
+  listUnits(asset: PublicKey, units: bigint | number, price: bigint | number): Promise<string> {
+    return this.program.methods
+      .listUnits(u64(units), u64(price))
+      .accountsPartial({
+        seller: this.wallet,
+        sellerRecord: pda.investor(this.wallet),
+        asset,
+        position: pda.position(asset, this.wallet),
+        listing: pda.listing(asset, this.wallet),
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+  }
+
+  cancelListing(asset: PublicKey): Promise<string> {
+    return this.program.methods
+      .cancelListing()
+      .accountsPartial({
+        seller: this.wallet,
+        asset,
+        position: pda.position(asset, this.wallet),
+        listing: pda.listing(asset, this.wallet),
+      })
+      .rpc();
+  }
+
+  /** Buys from a listing: payment and units move in one instruction. */
+  async buyListing(asset: PublicKey, seller: PublicKey, units: bigint | number, maxPrice: bigint | number): Promise<string> {
+    const a = await this.accounts.asset.fetch(asset);
+    return this.program.methods
+      .buyListing(u64(units), u64(maxPrice))
+      .accountsPartial({
+        buyer: this.wallet,
+        seller,
+        buyerRecord: pda.investor(this.wallet),
+        sellerRecord: pda.investor(seller),
+        asset,
+        listing: pda.listing(asset, seller),
+        unitMint: a.unitMint,
+        sellerUnits: unitAccount(asset, seller),
+        buyerUnits: unitAccount(asset, this.wallet),
+        sellerPosition: pda.position(asset, seller),
+        buyerPosition: pda.position(asset, this.wallet),
+        payoutMint: a.payoutMint,
+        buyerPayout: await this.payoutAccount(a.payoutMint, this.wallet),
+        sellerPayout: await this.payoutAccount(a.payoutMint, seller),
+        token2022Program: TOKEN_2022_PROGRAM_ID,
+        payoutTokenProgram: await this.tokenProgramOf(a.payoutMint),
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .preInstructions(moreCompute(400_000))
+      .rpc();
+  }
+
+  // ----- maturity -----
+
+  async redeemAsset(asset: PublicKey, finalAmount: bigint | number): Promise<string> {
+    const a = await this.accounts.asset.fetch(asset);
+    return this.program.methods
+      .redeemAsset(u64(finalAmount))
+      .accountsPartial({
+        issuer: this.wallet,
+        asset,
+        payoutMint: a.payoutMint,
+        payerPayout: await this.payoutAccount(a.payoutMint, this.wallet),
+        payoutVault: a.payoutVault,
+        payoutTokenProgram: await this.tokenProgramOf(a.payoutMint),
+      })
+      .rpc();
+  }
+
+  async retireUnits(asset: PublicKey, holder: PublicKey): Promise<string> {
+    const a = await this.accounts.asset.fetch(asset);
+    return this.program.methods
+      .retireUnits()
+      .accountsPartial({
+        caller: this.wallet,
+        holder,
+        asset,
+        unitMint: a.unitMint,
+        holderUnits: unitAccount(asset, holder),
+        position: pda.position(asset, holder),
+        token2022Program: TOKEN_2022_PROGRAM_ID,
+      })
       .rpc();
   }
 
@@ -554,6 +705,18 @@ export class PierClient {
 
   async fetchSubscriptions(asset: PublicKey): Promise<{ publicKey: PublicKey; account: any }[]> {
     return this.accounts.subscription.all([{ memcmp: { offset: 8, bytes: asset.toBase58() } }]);
+  }
+
+  fetchListing(asset: PublicKey, seller: PublicKey) {
+    return this.accounts.listing.fetchNullable(pda.listing(asset, seller));
+  }
+
+  async fetchListings(asset: PublicKey): Promise<{ publicKey: PublicKey; account: any }[]> {
+    return this.accounts.listing.all([{ memcmp: { offset: 8, bytes: asset.toBase58() } }]);
+  }
+
+  async fetchPositions(asset: PublicKey): Promise<{ publicKey: PublicKey; account: any }[]> {
+    return this.accounts.position.all([{ memcmp: { offset: 8, bytes: asset.toBase58() } }]);
   }
 
   fetchInvestor(wallet: PublicKey) {

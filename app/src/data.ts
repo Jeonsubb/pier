@@ -29,6 +29,8 @@ import {
   clientFor,
   connection,
   giveTestWon,
+  keypairOf,
+  meterOf,
   nameOfWallet,
   reader,
   sha256Hex,
@@ -58,6 +60,8 @@ export type ReportView = {
   submittedAt: number;
   verifiedAt: number;
   settledAt: number;
+  attestations: { verifier: string; reference: number }[];
+  meterSigned: boolean;
 };
 
 export type DocumentView = { kind: number; hash: string };
@@ -94,6 +98,13 @@ export type AssetView = {
   docUri: string;
   co2Factor: number;
   totalCo2G: number;
+  verifiers: string[];
+  quorum: number;
+  meter: string;
+  maturityAt: number;
+  redeemedAt: number;
+  redemptionAmount: number;
+  unitsRetired: number;
   reports: ReportView[];
   /** Investor payout over the settled history, scaled to one year, as a share of money invested. */
   annualYield: number | null;
@@ -120,6 +131,8 @@ function reportView(entry: { publicKey: PublicKey; account: any }): ReportView {
     submittedAt: num(r.submittedAt),
     verifiedAt: num(r.verifiedAt),
     settledAt: num(r.settledAt),
+    attestations: ((r.attestations ?? []) as any[]).map((a) => ({ verifier: nameOfWallet(a.verifier), reference: num(a.reference) })),
+    meterSigned: Boolean(r.meterSigned),
   };
 }
 
@@ -173,6 +186,13 @@ function assetView(key: PublicKey, raw: any, reports: ReportView[]): AssetView {
     docUri: raw.docUri,
     co2Factor: num(raw.co2Factor),
     totalCo2G: num(raw.totalCo2G),
+    verifiers: ((raw.verifiers ?? []) as PublicKey[]).map((v) => nameOfWallet(v)),
+    quorum: raw.quorum ?? 1,
+    meter: raw.meter ? raw.meter.toBase58() : "",
+    maturityAt: num(raw.maturityAt),
+    redeemedAt: num(raw.redeemedAt),
+    redemptionAmount: num(raw.redemptionAmount),
+    unitsRetired: num(raw.unitsRetired),
     reports,
     annualYield,
     yieldDays,
@@ -213,6 +233,7 @@ export type Holding = {
   asset: AssetView;
   units: number;
   locked: number;
+  listed: number;
   claimable: number;
   claimed: number;
 };
@@ -246,6 +267,7 @@ export async function loadPortfolio(accountId: string, assets?: AssetView[]): Pr
           asset,
           units: num(position?.units),
           locked: num(position?.locked),
+          listed: num(position?.listed),
           claimable: Number(claimable),
           claimed: num(position?.claimed),
         };
@@ -311,6 +333,11 @@ const instructionNames: Record<string, string> = {
   SettleSubscription: "배정·발행",
   AttestSupply: "총량 대사",
   SetRestriction: "처분제한 등록",
+  ListUnits: "매도 주문",
+  CancelListing: "매도 주문 취소",
+  BuyListing: "매매 체결",
+  RedeemAsset: "만기 상환",
+  RetireUnits: "수익권 소각",
   CloseOffering: "모집 마감",
   WithdrawRaise: "모집금 인출",
   TransferUnits: "수익권 이전",
@@ -383,6 +410,12 @@ export async function loadActivity(assets: AssetView[], limit = 40): Promise<Act
     const allotted = find("SubscriptionSettled");
     const attested = find("SupplyAttested");
     const restricted = find("RestrictionSet");
+    const attestation = find("ReportAttested");
+    const listed = find("Listed");
+    const unlisted = find("ListingCancelled");
+    const traded = find("Traded");
+    const redeemed = find("AssetRedeemed");
+    const retired = find("UnitsRetired");
 
     if (subscribed) {
       asset = subscribed.asset.toBase58();
@@ -442,6 +475,30 @@ export async function loadActivity(assets: AssetView[], limit = 40): Promise<Act
         ? `${nameOf(restricted)} ${nameOfWallet(restricted.investor)} ${locked.toLocaleString("ko-KR")}좌 처분제한 등록`
         : `${nameOf(restricted)} ${nameOfWallet(restricted.investor)} 처분제한 해제`;
       parties = [restricted.investor.toBase58()];
+    } else if (traded) {
+      asset = traded.asset.toBase58();
+      const n = num(traded.units).toLocaleString("ko-KR");
+      text = `${nameOf(traded)} ${n}좌 매매 체결: ${nameOfWallet(traded.seller)} → ${nameOfWallet(traded.buyer)}, 1좌 ${won(traded.price)}`;
+      parties = [traded.seller.toBase58(), traded.buyer.toBase58()];
+      amount = num(traded.amount);
+    } else if (listed) {
+      asset = listed.asset.toBase58();
+      text = `${nameOf(listed)} ${nameOfWallet(listed.seller)} 매도 주문 ${num(listed.units).toLocaleString("ko-KR")}좌, 1좌 ${won(listed.price)}`;
+      parties = [listed.seller.toBase58()];
+    } else if (unlisted) {
+      asset = unlisted.asset.toBase58();
+      text = `${nameOf(unlisted)} ${nameOfWallet(unlisted.seller)} 매도 주문 취소`;
+      parties = [unlisted.seller.toBase58()];
+    } else if (redeemed) {
+      asset = redeemed.asset.toBase58();
+      text = `${nameOf(redeemed)} 만기 상환: ${won(redeemed.finalAmount)}을 ${num(redeemed.units).toLocaleString("ko-KR")}좌에 배분`;
+    } else if (retired) {
+      asset = retired.asset.toBase58();
+      text = `${nameOf(retired)} ${nameOfWallet(retired.holder)} 수익권 ${num(retired.units).toLocaleString("ko-KR")}좌 소각`;
+      parties = [retired.holder.toBase58()];
+    } else if (attestation && !verified) {
+      asset = attestation.asset.toBase58();
+      text = `${periodOf(attestation)} ${nameOfWallet(attestation.verifier)} 대조 (${attestation.count}/${attestation.quorum}): 기준값 ${metric(attestation.reference, unitOf(attestation))}`;
     } else if (investorSet) {
       const state = investorSet.status === 1 ? (investorSet.class === 1 ? "전문투자자 승인" : "일반투자자 승인") : "자격 해제";
       text = `${nameOfWallet(investorSet.wallet)} ${state}`;
@@ -489,7 +546,16 @@ export const canSimulate = (asset: AssetView) => asset.assetType === 0 || asset.
  * then simulated readings. `inflate` over-reports on purpose, to show what the
  * verifier does with it.
  */
-export async function submitNextReport(asset: AssetView, inflate: boolean): Promise<{ signature: string; text: string }> {
+export async function submitNextReport(
+  asset: AssetView,
+  inflate: boolean,
+  tamper = false,
+): Promise<{ signature: string; text: string }> {
+  // The asset's meter signs every reading. "tamper" changes the figure after
+  // signing, as a middleman would, and the program refuses it.
+  const meterKey = meterOf(asset.id);
+  const sign = tamper ? (metricValue: number) => ({ signedMetric: metricValue }) : () => ({});
+  const bump = (metricValue: number) => (tamper ? Math.round(metricValue * 1.3) : metricValue);
   const dataset = await datasetFor(asset);
   const reporter = clientFor("reporter");
   // A rejected report frees its period, so it does not count as taken.
@@ -507,14 +573,19 @@ export async function submitNextReport(asset: AssetView, inflate: boolean): Prom
       : null;
     if (prepared) {
       const bounds = dayBounds(prepared.day);
-      const result = await reporter.submitReport(asset.key, {
-        periodStart: bounds.start,
-        periodEnd: bounds.end,
-        metric: prepared.meteredWh,
-        revenue: prepared.revenue,
-        dataHash: prepared.dataHash,
-        dataUri: prepared.dataUri,
-      });
+      const result = await reporter.submitReport(
+        asset.key,
+        {
+          periodStart: bounds.start,
+          periodEnd: bounds.end,
+          metric: bump(prepared.meteredWh),
+          revenue: prepared.revenue,
+          dataHash: prepared.dataHash,
+          dataUri: prepared.dataUri,
+        },
+        meterKey,
+        sign(prepared.meteredWh),
+      );
       return { signature: result.signature, text: `${day(bounds.start)} 실적 제출: ${metric(prepared.meteredWh, 0)}` };
     }
     const today = dayOf(Math.floor(Date.now() / 1000));
@@ -530,14 +601,19 @@ export async function submitNextReport(asset: AssetView, inflate: boolean): Prom
     if (meter.totalWh <= 0) throw new Error("이 날짜의 일사량 자료가 아직 없습니다.");
     const body = JSON.stringify({ asset: asset.key.toBase58(), day: target, unit: "Wh", simulated: true, factor, ...meter });
     const bounds = dayBounds(target);
-    const result = await reporter.submitReport(asset.key, {
-      periodStart: bounds.start,
-      periodEnd: bounds.end,
-      metric: meter.totalWh,
-      revenue: revenueFor(site, meter.totalWh),
-      dataHash: bytesOfHex(await sha256Hex(body)),
-      dataUri: `sim:solar:${target}:${factor}`,
-    });
+    const result = await reporter.submitReport(
+      asset.key,
+      {
+        periodStart: bounds.start,
+        periodEnd: bounds.end,
+        metric: bump(meter.totalWh),
+        revenue: revenueFor(site, meter.totalWh),
+        dataHash: bytesOfHex(await sha256Hex(body)),
+        dataUri: `sim:solar:${target}:${factor}`,
+      },
+      meterKey,
+      sign(meter.totalWh),
+    );
     return { signature: result.signature, text: `${day(bounds.start)} 실적 제출: ${metric(meter.totalWh, 0)}${inflate ? " (부풀린 값)" : ""}` };
   }
 
@@ -548,14 +624,19 @@ export async function submitNextReport(asset: AssetView, inflate: boolean): Prom
       : null;
     if (prepared) {
       const bounds = legBounds(prepared.leg);
-      const result = await reporter.submitReport(asset.key, {
-        periodStart: bounds.start,
-        periodEnd: bounds.end,
-        metric: prepared.savingKg,
-        revenue: prepared.revenue,
-        dataHash: prepared.dataHash,
-        dataUri: prepared.dataUri,
-      });
+      const result = await reporter.submitReport(
+        asset.key,
+        {
+          periodStart: bounds.start,
+          periodEnd: bounds.end,
+          metric: bump(prepared.savingKg),
+          revenue: prepared.revenue,
+          dataHash: prepared.dataHash,
+          dataUri: prepared.dataUri,
+        },
+        meterKey,
+        sign(prepared.savingKg),
+      );
       return { signature: result.signature, text: `${prepared.leg.from} → ${prepared.leg.to} 항차 제출: 절감 ${metric(prepared.savingKg, 1)}` };
     }
     const index = asset.reports.length;
@@ -579,14 +660,19 @@ export async function submitNextReport(asset: AssetView, inflate: boolean): Prom
     const saving = reportedSavingKg(profile, leg);
     const body = JSON.stringify({ asset: asset.key.toBase58(), simulated: true, leg, savingKg: saving });
     const bounds = legBounds(leg);
-    const result = await reporter.submitReport(asset.key, {
-      periodStart: bounds.start,
-      periodEnd: bounds.end,
-      metric: saving,
-      revenue: savingValue(profile, saving),
-      dataHash: bytesOfHex(await sha256Hex(body)),
-      dataUri: `sim:ship:${index}:${rate.toFixed(3)}`,
-    });
+    const result = await reporter.submitReport(
+      asset.key,
+      {
+        periodStart: bounds.start,
+        periodEnd: bounds.end,
+        metric: bump(saving),
+        revenue: savingValue(profile, saving),
+        dataHash: bytesOfHex(await sha256Hex(body)),
+        dataUri: `sim:ship:${index}:${rate.toFixed(3)}`,
+      },
+      meterKey,
+      sign(saving),
+    );
     return { signature: result.signature, text: `${leg.from} → ${leg.to} 항차 제출: 절감 ${metric(saving, 1)}${inflate ? " (부풀린 값)" : ""}` };
   }
   throw new Error("이 자산 유형은 데모 자료가 연결돼 있지 않습니다.");
@@ -638,7 +724,11 @@ export async function computeReference(asset: AssetView, report: ReportView): Pr
 export async function verifyReport(asset: AssetView, report: ReportView): Promise<{ signature: string; text: string }> {
   const ref = await computeReference(asset, report);
   const hash = await sha256Hex(JSON.stringify(ref.evidence));
-  const signature = await clientFor("verifier").verifyReport(asset.key, report.index, ref.reference, bytesOfHex(hash), ref.evidenceUri);
+  // Two of the three verifiers attest independently; the second completes the quorum.
+  let signature = "";
+  for (const name of ["verifier", "verifier2"].slice(0, Math.max(1, asset.quorum))) {
+    signature = await clientFor(name).verifyReport(asset.key, report.index, ref.reference, bytesOfHex(hash), ref.evidenceUri);
+  }
   const deviation = Math.floor((Math.abs(report.metric - ref.reference) * 10_000) / ref.reference);
   const passed = deviation <= asset.toleranceBps;
   return {
@@ -651,6 +741,7 @@ export async function verifyReport(asset: AssetView, report: ReportView): Promis
 export async function resolveReport(asset: AssetView, report: ReportView, approve: boolean): Promise<string> {
   const corrected = Math.round((report.revenue * report.reference) / Math.max(1, report.metric));
   const hash = await sha256Hex(`${approve ? "corrected to reference" : "rejected"} ${report.index}`);
+  // A correction needs the quorum of verifiers to sign together.
   return clientFor("verifier").resolveReport(
     asset.key,
     report.index,
@@ -658,6 +749,7 @@ export async function resolveReport(asset: AssetView, report: ReportView, approv
     approve ? report.reference : 0,
     approve ? corrected : 0,
     bytesOfHex(hash),
+    asset.quorum > 1 ? [keypairOf("verifier2")] : [],
   );
 }
 

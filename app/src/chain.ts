@@ -1,6 +1,7 @@
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { getOrCreateAssociatedTokenAccount, mintTo } from "@solana/spl-token";
 import { PierClient, PROGRAM_ID } from "../../sdk";
+import { demoMeter } from "../../sdk/demo";
 import localDeployment from "./demo/deployment.localnet.json";
 import devnetDeployment from "./demo/deployment.devnet.json";
 import storedKeys from "./demo/keys.json";
@@ -34,6 +35,10 @@ const keypairs: Record<string, Keypair> = Object.fromEntries(
 export const walletOf = (name: string): PublicKey => keypairs[name].publicKey;
 /** Demo key by role name. Only for demo funding; real roles hold their own keys. */
 export const keypairOf = (name: string): Keypair => keypairs[name];
+/** Demo meter of an asset (see sdk/demo.ts). */
+export const meterOf = (assetId: number): Keypair => demoMeter(PROGRAM_ID, assetId);
+/** The demo verifiers, in the order they attest. */
+export const verifierKeys = ["verifier", "verifier2", "verifier3"];
 
 const clients = new Map<string, PierClient>();
 /** Client that signs with one of the bundled demo keys. */
@@ -65,7 +70,9 @@ export function nameOfWallet(wallet: PublicKey | string): string {
     ...Object.fromEntries(accounts.map((a) => [a.id, a.label])),
     issuer: "발행인",
     reporter: "데이터 수집기",
-    verifier: "검증기관",
+    verifier: "검증기관 A",
+    verifier2: "검증기관 B",
+    verifier3: "검증기관 C",
     admin: "플랫폼 운영자",
     kyc: "자격 확인 기관",
     registrar: "전자등록기관",

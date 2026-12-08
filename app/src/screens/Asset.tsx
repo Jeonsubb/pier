@@ -727,7 +727,7 @@ function InfoSection({ asset }: { asset: AssetT }) {
         <InfoRow label="일반투자자 1인당 한도" value={asset.retailCapUnits > 0 ? units(asset.retailCapUnits) : "없음"} />
         <InfoRow label="누적 정산 수익" value={won(asset.totalRevenueSettled)} />
         <InfoRow label="발행인" value={asset.issuer} />
-        <InfoRow label="검증기관" value={asset.verifier} />
+        <InfoRow label="검증기관" value={`${(asset as any).verifiers?.join(", ") ?? ""} (${(asset as any).quorum ?? 1}곳 이상 확인)`} />
         <InfoRow label="수익권 토큰" value="Token-2022 · 계좌 기본 동결" />
         <InfoRow label="제출 서류" value={`${asset.docs.length}건 (발행 탭에서 대조)`} />
         <a className="link-brand" href={asset.explorer} target="_blank" rel="noreferrer" style={{ marginTop: 8 }}>

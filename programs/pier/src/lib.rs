@@ -23,6 +23,51 @@ use anchor_spl::{
 pub mod state;
 pub use state::*;
 
+use solana_instructions_sysvar::{load_current_index_checked, load_instruction_at_checked};
+
+/// Solana's built-in Ed25519 signature check.
+pub const ED25519_PROGRAM_ID: Pubkey = pubkey!("Ed25519SigVerify111111111111111111111111111");
+pub const INSTRUCTIONS_SYSVAR_ID: Pubkey = pubkey!("Sysvar1nstructions1111111111111111111111111");
+
+/// The bytes a meter signs for one reported period.
+fn meter_message(asset: &Pubkey, start: i64, end: i64, metric: u64, data_hash: &[u8; 32]) -> Vec<u8> {
+    let mut m = Vec::with_capacity(METER_DOMAIN.len() + 32 + 8 + 8 + 8 + 32);
+    m.extend_from_slice(METER_DOMAIN);
+    m.extend_from_slice(asset.as_ref());
+    m.extend_from_slice(&start.to_le_bytes());
+    m.extend_from_slice(&end.to_le_bytes());
+    m.extend_from_slice(&metric.to_le_bytes());
+    m.extend_from_slice(data_hash);
+    m
+}
+
+/// Checks that the instruction right before this one is an Ed25519 signature
+/// check, by `meter`, over exactly `message`. The runtime has already verified
+/// the signature itself; here we make sure it is the right key and the right bytes.
+fn require_meter_signature(ix_sysvar: &AccountInfo, meter: &Pubkey, message: &[u8]) -> Result<()> {
+    let current = load_current_index_checked(ix_sysvar)? as usize;
+    require!(current > 0, PierError::MeterSignatureMissing);
+    let ix = load_instruction_at_checked(current - 1, ix_sysvar)?;
+    require!(ix.program_id == ED25519_PROGRAM_ID, PierError::MeterSignatureMissing);
+    let d = &ix.data;
+    require!(d.len() >= 16 && d[0] == 1, PierError::MeterSignatureMismatch);
+    let at = |i: usize| u16::from_le_bytes([d[i], d[i + 1]]);
+    let (sig_ix, pk_off, pk_ix, msg_off, msg_len, msg_ix) =
+        (at(4), at(6) as usize, at(8), at(10) as usize, at(12) as usize, at(14));
+    // All three parts must live inside that same instruction.
+    require!(
+        sig_ix == u16::MAX && pk_ix == u16::MAX && msg_ix == u16::MAX,
+        PierError::MeterSignatureMismatch
+    );
+    require!(
+        d.len() >= pk_off + 32 && d.len() >= msg_off + msg_len,
+        PierError::MeterSignatureMismatch
+    );
+    require!(&d[pk_off..pk_off + 32] == meter.as_ref(), PierError::MeterSignatureMismatch);
+    require!(&d[msg_off..msg_off + msg_len] == message, PierError::MeterSignatureMismatch);
+    Ok(())
+}
+
 declare_id!("FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3");
 
 #[program]
@@ -104,6 +149,18 @@ pub mod pier {
             args.min_units > 0 && args.min_units <= args.total_units,
             PierError::InvalidArgument
         );
+        require!(
+            !args.verifiers.is_empty() && args.verifiers.len() <= MAX_VERIFIERS,
+            PierError::InvalidArgument
+        );
+        for (i, v) in args.verifiers.iter().enumerate() {
+            require!(!args.verifiers[..i].contains(v), PierError::InvalidArgument);
+        }
+        require!(
+            args.quorum >= 1 && args.quorum as usize <= args.verifiers.len(),
+            PierError::InvalidArgument
+        );
+        require!(args.maturity_at > args.offering_end, PierError::InvalidArgument);
 
         let mut total_bps = args.investor_share_bps as u64;
         for split in args.splits.iter() {
@@ -203,8 +260,14 @@ pub mod pier {
         asset.raise_withdrawn = 0;
         asset.supply_checked_at = 0;
         asset.supply_checks = 0;
-        asset.verifier = args.verifier;
+        asset.verifiers = args.verifiers;
+        asset.quorum = args.quorum;
         asset.reporter = args.reporter;
+        asset.meter = args.meter;
+        asset.maturity_at = args.maturity_at;
+        asset.redeemed_at = 0;
+        asset.redemption_amount = 0;
+        asset.units_retired = 0;
         asset.metric_unit = args.metric_unit;
         asset.tolerance_bps = args.tolerance_bps;
         asset.investor_share_bps = args.investor_share_bps;
@@ -485,8 +548,12 @@ pub mod pier {
         let supply = ctx.accounts.unit_mint.supply;
         let now = Clock::get()?.unix_timestamp;
         let asset = &mut ctx.accounts.asset;
+        let outstanding = asset
+            .units_sold
+            .checked_sub(asset.units_retired)
+            .ok_or(PierError::MathOverflow)?;
         require!(
-            supply == asset.units_sold && supply <= asset.total_units,
+            supply == outstanding && asset.units_sold <= asset.total_units,
             PierError::SupplyMismatch
         );
         asset.supply_checked_at = now;
@@ -510,6 +577,7 @@ pub mod pier {
         let position = &mut ctx.accounts.position;
         require!(locked_units <= position.units, PierError::NotEnoughUnits);
         position.locked = locked_units;
+        position.listed = position.listed.min(position.units - locked_units);
         emit!(RestrictionSet {
             asset: ctx.accounts.asset.key(),
             investor: position.investor,
@@ -522,7 +590,10 @@ pub mod pier {
     /// The issuer takes the money raised, to build or buy the asset.
     pub fn withdraw_raise(ctx: Context<WithdrawRaise>, amount: u64) -> Result<()> {
         let asset = &ctx.accounts.asset;
-        require!(asset.status == asset_status::ISSUED, PierError::WrongAssetStatus);
+        require!(
+            asset.status == asset_status::ISSUED || asset.status == asset_status::REDEEMED,
+            PierError::WrongAssetStatus
+        );
         let available = asset
             .raised
             .checked_sub(asset.raise_withdrawn)
@@ -570,8 +641,14 @@ pub mod pier {
             PierError::NotEnoughUnits
         );
         require!(
-            ctx.accounts.from_position.units - ctx.accounts.from_position.locked >= units,
-            PierError::UnitsLocked
+            ctx.accounts.asset.status == asset_status::ISSUED,
+            PierError::WrongAssetStatus
+        );
+        let from = &ctx.accounts.from_position;
+        require!(from.units - from.locked >= units, PierError::UnitsLocked);
+        require!(
+            from.units - from.locked - from.listed.min(from.units - from.locked) >= units,
+            PierError::UnitsListed
         );
         let asset = &ctx.accounts.asset;
         let to_after = ctx
@@ -742,6 +819,7 @@ pub mod pier {
             .ok_or(PierError::MathOverflow)?;
         from_position.sync_debt(acc)?;
         from_position.locked = from_position.locked.min(from_position.units);
+        from_position.listed = from_position.listed.min(from_position.units - from_position.locked);
 
         let to_position = &mut ctx.accounts.to_position;
         if to_position.investor == Pubkey::default() {
@@ -783,6 +861,14 @@ pub mod pier {
         require!(args.period_end > args.period_start, PierError::InvalidArgument);
         let now = Clock::get()?.unix_timestamp;
         require!(args.period_end <= now, PierError::PeriodNotOver);
+        let message = meter_message(
+            &ctx.accounts.asset.key(),
+            args.period_start,
+            args.period_end,
+            args.metric,
+            &args.data_hash,
+        );
+        require_meter_signature(&ctx.accounts.instructions, &ctx.accounts.asset.meter, &message)?;
         let asset = &mut ctx.accounts.asset;
         require!(asset.status == asset_status::ISSUED, PierError::WrongAssetStatus);
         require!(
@@ -800,6 +886,8 @@ pub mod pier {
         report.data_uri = args.data_uri;
         report.status = report_status::SUBMITTED;
         report.reference = 0;
+        report.attestations = Vec::new();
+        report.meter_signed = true;
         report.deviation_bps = 0;
         report.evidence_hash = [0u8; 32];
         report.evidence_uri = String::new();
@@ -824,9 +912,10 @@ pub mod pier {
         Ok(())
     }
 
-    /// The verifier attests an independent reference value. The program compares
-    /// it with the reported value: within tolerance the report is verified,
-    /// otherwise it is flagged and cannot be settled until resolved.
+    /// A verifier attests an independent reference value. Once `quorum`
+    /// verifiers have attested, the program takes the median as the reference
+    /// and compares it with the reported value: within tolerance the report is
+    /// verified, otherwise it is flagged and cannot be settled until resolved.
     pub fn verify_report(
         ctx: Context<VerifyReport>,
         reference: u64,
@@ -835,13 +924,39 @@ pub mod pier {
     ) -> Result<()> {
         require!(evidence_uri.len() <= 160, PierError::StringTooLong);
         require!(reference > 0, PierError::InvalidArgument);
+        let signer = ctx.accounts.verifier.key();
         let asset = &ctx.accounts.asset;
+        require!(asset.verifiers.contains(&signer), PierError::NotAVerifier);
+        let quorum = asset.quorum as usize;
+        let tolerance = asset.tolerance_bps as u32;
         let report = &mut ctx.accounts.report;
         require!(
             report.status == report_status::SUBMITTED,
             PierError::WrongReportStatus
         );
+        require!(
+            !report.attestations.iter().any(|a| a.verifier == signer),
+            PierError::AlreadyAttested
+        );
+        report.attestations.push(Attestation { verifier: signer, reference });
+        report.evidence_hash = evidence_hash;
+        report.evidence_uri = evidence_uri;
+        let count = report.attestations.len();
+        emit!(ReportAttested {
+            asset: report.asset,
+            index: report.index,
+            verifier: signer,
+            reference,
+            count: count as u8,
+            quorum: quorum as u8,
+        });
+        if count < quorum {
+            return Ok(());
+        }
 
+        let mut refs: Vec<u64> = report.attestations.iter().map(|a| a.reference).collect();
+        refs.sort_unstable();
+        let reference = refs[(refs.len() - 1) / 2];
         let diff = report.metric.abs_diff(reference) as u128;
         let deviation = diff
             .checked_mul(BPS_DENOMINATOR as u128)
@@ -851,10 +966,8 @@ pub mod pier {
 
         report.reference = reference;
         report.deviation_bps = deviation_bps;
-        report.evidence_hash = evidence_hash;
-        report.evidence_uri = evidence_uri;
         report.verified_at = Clock::get()?.unix_timestamp;
-        report.status = if deviation_bps <= asset.tolerance_bps as u32 {
+        report.status = if deviation_bps <= tolerance {
             report_status::VERIFIED
         } else {
             report_status::FLAGGED
@@ -870,15 +983,30 @@ pub mod pier {
         Ok(())
     }
 
-    /// The verifier closes a flagged report: either rejects it, or accepts it
-    /// with corrected figures.
-    pub fn resolve_report(
-        ctx: Context<VerifyReport>,
+    /// Verifiers close a flagged report: either reject it, or accept it with
+    /// corrected figures. A quorum of verifiers must sign the same transaction;
+    /// the extra signers come as remaining accounts.
+    pub fn resolve_report<'info>(
+        ctx: Context<'info, VerifyReport<'info>>,
         approve: bool,
         adjusted_metric: u64,
         adjusted_revenue: u64,
         evidence_hash: [u8; 32],
     ) -> Result<()> {
+        let asset_verifiers = ctx.accounts.asset.verifiers.clone();
+        let mut signed: Vec<Pubkey> = vec![ctx.accounts.verifier.key()];
+        for account in ctx.remaining_accounts.iter() {
+            if account.is_signer && !signed.contains(account.key) {
+                signed.push(*account.key);
+            }
+        }
+        let agreeing = signed.iter().filter(|k| asset_verifiers.contains(k)).count();
+        require!(
+            asset_verifiers.contains(&ctx.accounts.verifier.key()),
+            PierError::NotAVerifier
+        );
+        require!(agreeing >= ctx.accounts.asset.quorum as usize, PierError::QuorumNotMet);
+
         let report = &mut ctx.accounts.report;
         require!(
             report.status == report_status::FLAGGED,
@@ -1031,6 +1159,311 @@ pub mod pier {
         Ok(())
     }
 
+    // ---------------------------------------------------------------
+    // Trading between approved holders (delivery versus payment)
+    // ---------------------------------------------------------------
+
+    /// A holder offers units for sale at a fixed price per unit. The units stay
+    /// in the holder's account but cannot be moved elsewhere while listed.
+    pub fn list_units(ctx: Context<ListUnits>, units: u64, price: u64) -> Result<()> {
+        require!(units > 0 && price > 0, PierError::InvalidArgument);
+        require!(
+            ctx.accounts.asset.status == asset_status::ISSUED,
+            PierError::WrongAssetStatus
+        );
+        require!(
+            ctx.accounts.seller_record.status == investor_status::APPROVED,
+            PierError::InvestorNotApproved
+        );
+        let position = &mut ctx.accounts.position;
+        let free = position.units - position.locked.min(position.units) - position.listed;
+        require!(units <= free, PierError::NotEnoughUnits);
+        position.listed = position.listed.checked_add(units).ok_or(PierError::MathOverflow)?;
+
+        let listing = &mut ctx.accounts.listing;
+        if listing.seller == Pubkey::default() {
+            listing.asset = ctx.accounts.asset.key();
+            listing.seller = ctx.accounts.seller.key();
+            listing.bump = ctx.bumps.listing;
+        }
+        listing.units = listing.units.checked_add(units).ok_or(PierError::MathOverflow)?;
+        listing.price = price;
+        listing.updated_at = Clock::get()?.unix_timestamp;
+        emit!(Listed {
+            asset: listing.asset,
+            seller: listing.seller,
+            units: listing.units,
+            price,
+        });
+        Ok(())
+    }
+
+    /// The seller withdraws the listing.
+    pub fn cancel_listing(ctx: Context<CancelListing>) -> Result<()> {
+        let units = ctx.accounts.listing.units;
+        let position = &mut ctx.accounts.position;
+        position.listed = position.listed.saturating_sub(units);
+        emit!(ListingCancelled {
+            asset: ctx.accounts.asset.key(),
+            seller: ctx.accounts.seller.key(),
+            units,
+        });
+        Ok(())
+    }
+
+    /// An approved investor buys from a listing. Payment and units move in the
+    /// same instruction, so either both happen or neither does. The asset, as
+    /// permanent delegate, moves the units the seller listed.
+    pub fn buy_listing(ctx: Context<BuyListing>, units: u64, max_price: u64) -> Result<()> {
+        require!(units > 0, PierError::InvalidArgument);
+        let asset = &ctx.accounts.asset;
+        require!(asset.status == asset_status::ISSUED, PierError::WrongAssetStatus);
+        require!(
+            ctx.accounts.buyer.key() != ctx.accounts.seller.key(),
+            PierError::SelfTrade
+        );
+        let buyer_record = &ctx.accounts.buyer_record;
+        require!(
+            buyer_record.status == investor_status::APPROVED,
+            PierError::InvestorNotApproved
+        );
+        require!(
+            ctx.accounts.seller_record.status == investor_status::APPROVED,
+            PierError::InvestorNotApproved
+        );
+        let listing = &ctx.accounts.listing;
+        require!(listing.price <= max_price, PierError::PriceTooHigh);
+        require!(
+            units <= listing.units && units <= ctx.accounts.seller_position.listed,
+            PierError::NotEnoughUnits
+        );
+        let buyer_after = ctx
+            .accounts
+            .buyer_position
+            .units
+            .checked_add(units)
+            .ok_or(PierError::MathOverflow)?;
+        if buyer_record.class == investor_class::RETAIL && asset.retail_cap_units > 0 {
+            require!(buyer_after <= asset.retail_cap_units, PierError::RetailCapExceeded);
+        }
+        let price = listing.price;
+        let amount = units.checked_mul(price).ok_or(PierError::MathOverflow)?;
+
+        // Payment: buyer to seller.
+        token_interface::transfer_checked(
+            CpiContext::new(
+                ctx.accounts.payout_token_program.key(),
+                token_interface::TransferChecked {
+                    from: ctx.accounts.buyer_payout.to_account_info(),
+                    mint: ctx.accounts.payout_mint.to_account_info(),
+                    to: ctx.accounts.seller_payout.to_account_info(),
+                    authority: ctx.accounts.buyer.to_account_info(),
+                },
+            ),
+            amount,
+            ctx.accounts.payout_mint.decimals,
+        )?;
+
+        // Delivery: seller to buyer, by the asset as permanent delegate.
+        let id_bytes = asset.id.to_le_bytes();
+        let seeds: &[&[u8]] = &[SEED_ASSET, id_bytes.as_ref(), &[asset.bump]];
+        let signer = &[seeds];
+        let token_program_id = ctx.accounts.token_2022_program.key();
+        for account in [
+            ctx.accounts.seller_units.to_account_info(),
+            ctx.accounts.buyer_units.to_account_info(),
+        ] {
+            token_interface::thaw_account(CpiContext::new_with_signer(
+                token_program_id,
+                token_interface::ThawAccount {
+                    account,
+                    mint: ctx.accounts.unit_mint.to_account_info(),
+                    authority: ctx.accounts.asset.to_account_info(),
+                },
+                signer,
+            ))?;
+        }
+        token_interface::transfer_checked(
+            CpiContext::new_with_signer(
+                token_program_id,
+                token_interface::TransferChecked {
+                    from: ctx.accounts.seller_units.to_account_info(),
+                    mint: ctx.accounts.unit_mint.to_account_info(),
+                    to: ctx.accounts.buyer_units.to_account_info(),
+                    authority: ctx.accounts.asset.to_account_info(),
+                },
+                signer,
+            ),
+            units,
+            0,
+        )?;
+        for account in [
+            ctx.accounts.seller_units.to_account_info(),
+            ctx.accounts.buyer_units.to_account_info(),
+        ] {
+            token_interface::freeze_account(CpiContext::new_with_signer(
+                token_program_id,
+                token_interface::FreezeAccount {
+                    account,
+                    mint: ctx.accounts.unit_mint.to_account_info(),
+                    authority: ctx.accounts.asset.to_account_info(),
+                },
+                signer,
+            ))?;
+        }
+
+        let acc = ctx.accounts.asset.acc_per_unit;
+        let asset_key = ctx.accounts.asset.key();
+        let seller_key = ctx.accounts.seller.key();
+        let buyer_key = ctx.accounts.buyer.key();
+        let seller_position = &mut ctx.accounts.seller_position;
+        seller_position.accrue(acc)?;
+        seller_position.units = seller_position.units.checked_sub(units).ok_or(PierError::MathOverflow)?;
+        seller_position.listed = seller_position.listed.checked_sub(units).ok_or(PierError::MathOverflow)?;
+        seller_position.sync_debt(acc)?;
+
+        let buyer_position = &mut ctx.accounts.buyer_position;
+        if buyer_position.investor == Pubkey::default() {
+            buyer_position.asset = asset_key;
+            buyer_position.investor = buyer_key;
+            buyer_position.bump = ctx.bumps.buyer_position;
+        }
+        buyer_position.accrue(acc)?;
+        buyer_position.units = buyer_after;
+        buyer_position.sync_debt(acc)?;
+
+        let listing = &mut ctx.accounts.listing;
+        listing.units = listing.units.checked_sub(units).ok_or(PierError::MathOverflow)?;
+        listing.updated_at = Clock::get()?.unix_timestamp;
+
+        emit!(Traded {
+            asset: asset_key,
+            seller: seller_key,
+            buyer: buyer_key,
+            units,
+            price,
+            amount,
+        });
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------
+    // Maturity
+    // ---------------------------------------------------------------
+
+    /// At maturity the issuer pays in the final amount (for example the
+    /// residual value of the equipment), which is credited to all units like a
+    /// last dividend. The asset is closed for new reports and trading.
+    pub fn redeem_asset(ctx: Context<RedeemAsset>, final_amount: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let asset = &ctx.accounts.asset;
+        require!(asset.status == asset_status::ISSUED, PierError::WrongAssetStatus);
+        require!(now >= asset.maturity_at, PierError::NotMatured);
+        let outstanding = asset
+            .units_sold
+            .checked_sub(asset.units_retired)
+            .ok_or(PierError::MathOverflow)?;
+        require!(outstanding > 0, PierError::NoUnitsOutstanding);
+        if final_amount > 0 {
+            token_interface::transfer_checked(
+                CpiContext::new(
+                    ctx.accounts.payout_token_program.key(),
+                    token_interface::TransferChecked {
+                        from: ctx.accounts.payer_payout.to_account_info(),
+                        mint: ctx.accounts.payout_mint.to_account_info(),
+                        to: ctx.accounts.payout_vault.to_account_info(),
+                        authority: ctx.accounts.issuer.to_account_info(),
+                    },
+                ),
+                final_amount,
+                ctx.accounts.payout_mint.decimals,
+            )?;
+        }
+        let asset = &mut ctx.accounts.asset;
+        let increment = (final_amount as u128)
+            .checked_mul(PRECISION)
+            .ok_or(PierError::MathOverflow)?
+            / outstanding as u128;
+        asset.acc_per_unit = asset.acc_per_unit.checked_add(increment).ok_or(PierError::MathOverflow)?;
+        asset.total_to_investors = asset
+            .total_to_investors
+            .checked_add(final_amount)
+            .ok_or(PierError::MathOverflow)?;
+        asset.status = asset_status::REDEEMED;
+        asset.redeemed_at = now;
+        asset.redemption_amount = final_amount;
+        emit!(AssetRedeemed {
+            asset: asset.key(),
+            final_amount,
+            units: outstanding,
+        });
+        Ok(())
+    }
+
+    /// After redemption, anyone may retire a holder's units: what they earned
+    /// stays claimable, and the tokens are burned by the asset as permanent
+    /// delegate.
+    pub fn retire_units(ctx: Context<RetireUnits>) -> Result<()> {
+        require!(
+            ctx.accounts.asset.status == asset_status::REDEEMED,
+            PierError::WrongAssetStatus
+        );
+        let units = ctx.accounts.position.units;
+        require!(units > 0, PierError::NothingToRetire);
+        let asset = &ctx.accounts.asset;
+        let id_bytes = asset.id.to_le_bytes();
+        let seeds: &[&[u8]] = &[SEED_ASSET, id_bytes.as_ref(), &[asset.bump]];
+        let signer = &[seeds];
+        let token_program_id = ctx.accounts.token_2022_program.key();
+        token_interface::thaw_account(CpiContext::new_with_signer(
+            token_program_id,
+            token_interface::ThawAccount {
+                account: ctx.accounts.holder_units.to_account_info(),
+                mint: ctx.accounts.unit_mint.to_account_info(),
+                authority: ctx.accounts.asset.to_account_info(),
+            },
+            signer,
+        ))?;
+        token_interface::burn(
+            CpiContext::new_with_signer(
+                token_program_id,
+                token_interface::Burn {
+                    mint: ctx.accounts.unit_mint.to_account_info(),
+                    from: ctx.accounts.holder_units.to_account_info(),
+                    authority: ctx.accounts.asset.to_account_info(),
+                },
+                signer,
+            ),
+            units,
+        )?;
+        token_interface::freeze_account(CpiContext::new_with_signer(
+            token_program_id,
+            token_interface::FreezeAccount {
+                account: ctx.accounts.holder_units.to_account_info(),
+                mint: ctx.accounts.unit_mint.to_account_info(),
+                authority: ctx.accounts.asset.to_account_info(),
+            },
+            signer,
+        ))?;
+
+        let acc = ctx.accounts.asset.acc_per_unit;
+        let position = &mut ctx.accounts.position;
+        position.accrue(acc)?;
+        position.units = 0;
+        position.locked = 0;
+        position.listed = 0;
+        position.sync_debt(acc)?;
+        let holder = position.investor;
+        let asset = &mut ctx.accounts.asset;
+        asset.units_retired = asset.units_retired.checked_add(units).ok_or(PierError::MathOverflow)?;
+        emit!(UnitsRetired {
+            asset: asset.key(),
+            holder,
+            units,
+        });
+        Ok(())
+    }
+
     /// A holder collects everything credited to their units so far.
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
         let asset = &ctx.accounts.asset;
@@ -1090,8 +1523,11 @@ pub struct CreateAssetArgs {
     pub unit_price: u64,
     pub total_units: u64,
     pub retail_cap_units: u64,
-    pub verifier: Pubkey,
+    pub verifiers: Vec<Pubkey>,
+    pub quorum: u8,
     pub reporter: Pubkey,
+    pub meter: Pubkey,
+    pub maturity_at: i64,
     pub metric_unit: u8,
     pub tolerance_bps: u16,
     pub investor_share_bps: u16,
@@ -1475,6 +1911,9 @@ pub struct SubmitReport<'info> {
         bump
     )]
     pub report: Box<Account<'info, Report>>,
+    /// CHECK: the instructions sysvar, read to find the meter's signature check.
+    #[account(address = INSTRUCTIONS_SYSVAR_ID)]
+    pub instructions: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1484,8 +1923,7 @@ pub struct VerifyReport<'info> {
     #[account(
         mut,
         seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()],
-        bump = asset.bump,
-        has_one = verifier @ PierError::Unauthorized
+        bump = asset.bump
     )]
     pub asset: Box<Account<'info, Asset>>,
     #[account(
@@ -1495,6 +1933,173 @@ pub struct VerifyReport<'info> {
         has_one = asset
     )]
     pub report: Box<Account<'info, Report>>,
+}
+
+#[derive(Accounts)]
+pub struct ListUnits<'info> {
+    #[account(mut)]
+    pub seller: Signer<'info>,
+    #[account(seeds = [SEED_INVESTOR, seller.key().as_ref()], bump = seller_record.bump)]
+    pub seller_record: Box<Account<'info, InvestorRecord>>,
+    #[account(seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()], bump = asset.bump)]
+    pub asset: Box<Account<'info, Asset>>,
+    #[account(
+        mut,
+        seeds = [SEED_POSITION, asset.key().as_ref(), seller.key().as_ref()],
+        bump = position.bump
+    )]
+    pub position: Box<Account<'info, Position>>,
+    #[account(
+        init_if_needed,
+        payer = seller,
+        space = 8 + Listing::INIT_SPACE,
+        seeds = [SEED_LISTING, asset.key().as_ref(), seller.key().as_ref()],
+        bump
+    )]
+    pub listing: Box<Account<'info, Listing>>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CancelListing<'info> {
+    #[account(mut)]
+    pub seller: Signer<'info>,
+    #[account(seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()], bump = asset.bump)]
+    pub asset: Box<Account<'info, Asset>>,
+    #[account(
+        mut,
+        seeds = [SEED_POSITION, asset.key().as_ref(), seller.key().as_ref()],
+        bump = position.bump
+    )]
+    pub position: Box<Account<'info, Position>>,
+    #[account(
+        mut,
+        close = seller,
+        seeds = [SEED_LISTING, asset.key().as_ref(), seller.key().as_ref()],
+        bump = listing.bump
+    )]
+    pub listing: Box<Account<'info, Listing>>,
+}
+
+#[derive(Accounts)]
+pub struct BuyListing<'info> {
+    #[account(mut)]
+    pub buyer: Signer<'info>,
+    /// CHECK: the seller named in the listing; does not sign.
+    pub seller: UncheckedAccount<'info>,
+    #[account(seeds = [SEED_INVESTOR, buyer.key().as_ref()], bump = buyer_record.bump)]
+    pub buyer_record: Box<Account<'info, InvestorRecord>>,
+    #[account(seeds = [SEED_INVESTOR, seller.key().as_ref()], bump = seller_record.bump)]
+    pub seller_record: Box<Account<'info, InvestorRecord>>,
+    #[account(seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()], bump = asset.bump)]
+    pub asset: Box<Account<'info, Asset>>,
+    #[account(
+        mut,
+        seeds = [SEED_LISTING, asset.key().as_ref(), seller.key().as_ref()],
+        bump = listing.bump,
+        has_one = seller @ PierError::Unauthorized
+    )]
+    pub listing: Box<Account<'info, Listing>>,
+    #[account(address = asset.unit_mint)]
+    pub unit_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(
+        mut,
+        associated_token::mint = unit_mint,
+        associated_token::authority = seller,
+        associated_token::token_program = token_2022_program
+    )]
+    pub seller_units: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        init_if_needed,
+        payer = buyer,
+        associated_token::mint = unit_mint,
+        associated_token::authority = buyer,
+        associated_token::token_program = token_2022_program
+    )]
+    pub buyer_units: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        mut,
+        seeds = [SEED_POSITION, asset.key().as_ref(), seller.key().as_ref()],
+        bump = seller_position.bump
+    )]
+    pub seller_position: Box<Account<'info, Position>>,
+    #[account(
+        init_if_needed,
+        payer = buyer,
+        space = 8 + Position::INIT_SPACE,
+        seeds = [SEED_POSITION, asset.key().as_ref(), buyer.key().as_ref()],
+        bump
+    )]
+    pub buyer_position: Box<Account<'info, Position>>,
+    #[account(address = asset.payout_mint)]
+    pub payout_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(
+        mut,
+        token::mint = payout_mint,
+        token::authority = buyer,
+        token::token_program = payout_token_program
+    )]
+    pub buyer_payout: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        mut,
+        token::mint = payout_mint,
+        token::authority = seller,
+        token::token_program = payout_token_program
+    )]
+    pub seller_payout: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub token_2022_program: Program<'info, Token2022>,
+    pub payout_token_program: Interface<'info, TokenInterface>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct RedeemAsset<'info> {
+    pub issuer: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()],
+        bump = asset.bump,
+        has_one = issuer @ PierError::Unauthorized
+    )]
+    pub asset: Box<Account<'info, Asset>>,
+    #[account(address = asset.payout_mint)]
+    pub payout_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(
+        mut,
+        token::mint = payout_mint,
+        token::authority = issuer,
+        token::token_program = payout_token_program
+    )]
+    pub payer_payout: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut, address = asset.payout_vault)]
+    pub payout_vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub payout_token_program: Interface<'info, TokenInterface>,
+}
+
+#[derive(Accounts)]
+pub struct RetireUnits<'info> {
+    pub caller: Signer<'info>,
+    /// CHECK: the holder whose units are retired; checked through the position.
+    pub holder: UncheckedAccount<'info>,
+    #[account(mut, seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()], bump = asset.bump)]
+    pub asset: Box<Account<'info, Asset>>,
+    #[account(mut, address = asset.unit_mint)]
+    pub unit_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(
+        mut,
+        associated_token::mint = unit_mint,
+        associated_token::authority = holder,
+        associated_token::token_program = token_2022_program
+    )]
+    pub holder_units: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        mut,
+        seeds = [SEED_POSITION, asset.key().as_ref(), holder.key().as_ref()],
+        bump = position.bump
+    )]
+    pub position: Box<Account<'info, Position>>,
+    pub token_2022_program: Program<'info, Token2022>,
 }
 
 #[derive(Accounts)]
@@ -1623,6 +2228,55 @@ pub struct RestrictionSet {
 }
 
 #[event]
+pub struct ReportAttested {
+    pub asset: Pubkey,
+    pub index: u64,
+    pub verifier: Pubkey,
+    pub reference: u64,
+    pub count: u8,
+    pub quorum: u8,
+}
+
+#[event]
+pub struct Listed {
+    pub asset: Pubkey,
+    pub seller: Pubkey,
+    pub units: u64,
+    pub price: u64,
+}
+
+#[event]
+pub struct ListingCancelled {
+    pub asset: Pubkey,
+    pub seller: Pubkey,
+    pub units: u64,
+}
+
+#[event]
+pub struct Traded {
+    pub asset: Pubkey,
+    pub seller: Pubkey,
+    pub buyer: Pubkey,
+    pub units: u64,
+    pub price: u64,
+    pub amount: u64,
+}
+
+#[event]
+pub struct AssetRedeemed {
+    pub asset: Pubkey,
+    pub final_amount: u64,
+    pub units: u64,
+}
+
+#[event]
+pub struct UnitsRetired {
+    pub asset: Pubkey,
+    pub holder: Pubkey,
+    pub units: u64,
+}
+
+#[event]
 pub struct Subscribed {
     pub asset: Pubkey,
     pub investor: Pubkey,
@@ -1738,4 +2392,24 @@ pub enum PierError {
     SupplyMismatch,
     #[msg("No documents were filed")]
     MissingDocuments,
+    #[msg("The report carries no signature from the asset's meter")]
+    MeterSignatureMissing,
+    #[msg("The meter signature does not match this report")]
+    MeterSignatureMismatch,
+    #[msg("This key is not one of the asset's verifiers")]
+    NotAVerifier,
+    #[msg("This verifier already attested the report")]
+    AlreadyAttested,
+    #[msg("Not enough verifiers signed")]
+    QuorumNotMet,
+    #[msg("These units are offered for sale")]
+    UnitsListed,
+    #[msg("The listing price is above the buyer's limit")]
+    PriceTooHigh,
+    #[msg("A holder cannot buy their own listing")]
+    SelfTrade,
+    #[msg("The asset has not reached maturity")]
+    NotMatured,
+    #[msg("No units to retire")]
+    NothingToRetire,
 }

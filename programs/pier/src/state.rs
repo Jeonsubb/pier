@@ -4,6 +4,9 @@ pub const PRECISION: u128 = 1_000_000_000_000;
 pub const BPS_DENOMINATOR: u64 = 10_000;
 pub const MAX_SPLITS: usize = 3;
 pub const MAX_DOCS: usize = 5;
+pub const MAX_VERIFIERS: usize = 3;
+/// What a meter signs for each reported period.
+pub const METER_DOMAIN: &[u8] = b"pier-meter-v1";
 
 pub const SEED_PLATFORM: &[u8] = b"platform";
 pub const SEED_ISSUER: &[u8] = b"issuer";
@@ -15,6 +18,7 @@ pub const SEED_RAISE_VAULT: &[u8] = b"raise_vault";
 pub const SEED_POSITION: &[u8] = b"position";
 pub const SEED_REPORT: &[u8] = b"report";
 pub const SEED_SUBSCRIPTION: &[u8] = b"subscription";
+pub const SEED_LISTING: &[u8] = b"listing";
 
 /// Issuance lifecycle, following the token securities process:
 /// documents filed, issuance reviewed by the registrar, subscriptions taken
@@ -28,6 +32,8 @@ pub mod asset_status {
     pub const ISSUED: u8 = 2;
     /// The minimum was not reached; every subscription is refunded.
     pub const CANCELLED: u8 = 3;
+    /// Matured and paid out; units are retired.
+    pub const REDEEMED: u8 = 4;
 }
 
 /// Kinds of filed documents. Only their hashes go on chain.
@@ -160,8 +166,18 @@ pub struct Asset {
     pub supply_checked_at: i64,
     pub supply_checks: u32,
 
-    pub verifier: Pubkey,
+    /// Independent verifiers. A report needs `quorum` of them to attest.
+    #[max_len(MAX_VERIFIERS)]
+    pub verifiers: Vec<Pubkey>,
+    pub quorum: u8,
     pub reporter: Pubkey,
+    /// The device key of the asset's meter. Every report must carry its signature.
+    pub meter: Pubkey,
+    /// After this time the issuer may redeem the asset and retire the units.
+    pub maturity_at: i64,
+    pub redeemed_at: i64,
+    pub redemption_amount: u64,
+    pub units_retired: u64,
     pub metric_unit: u8,
     pub tolerance_bps: u16,
 
@@ -194,9 +210,30 @@ pub struct Position {
     pub units: u64,
     /// Units under a disposal restriction (pledge, attachment). They cannot be transferred.
     pub locked: u64,
+    /// Units offered for sale in a listing. They cannot be transferred elsewhere.
+    pub listed: u64,
     pub reward_debt: u128,
     pub pending: u64,
     pub claimed: u64,
+    pub bump: u8,
+}
+
+/// One verifier's independent reference value for a report.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, InitSpace)]
+pub struct Attestation {
+    pub verifier: Pubkey,
+    pub reference: u64,
+}
+
+/// A holder's offer to sell units at a fixed price per unit.
+#[account]
+#[derive(InitSpace)]
+pub struct Listing {
+    pub asset: Pubkey,
+    pub seller: Pubkey,
+    pub units: u64,
+    pub price: u64,
+    pub updated_at: i64,
     pub bump: u8,
 }
 
@@ -230,8 +267,12 @@ pub struct Report {
     pub data_uri: String,
 
     pub status: u8,
-    /// Independent reference value attested by the verifier.
+    /// Final reference value, taken from the verifiers' attestations once the quorum is met.
     pub reference: u64,
+    #[max_len(MAX_VERIFIERS)]
+    pub attestations: Vec<Attestation>,
+    /// The meter's signature over this report was checked on submission.
+    pub meter_signed: bool,
     pub deviation_bps: u32,
     pub evidence_hash: [u8; 32],
     #[max_len(160)]

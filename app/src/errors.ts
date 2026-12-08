@@ -25,6 +25,17 @@ const messages: Record<string, string> = {
   UnitsLocked: "처분제한(질권·압류)이 걸린 수량은 옮길 수 없습니다.",
   SupplyMismatch: "발행 총량이 장부와 맞지 않습니다.",
   MissingDocuments: "제출된 서류가 없어 심사할 수 없습니다.",
+  MeterSignatureMissing: "계량기 서명이 없는 실적은 받지 않습니다.",
+  MeterSignatureMismatch: "계량기가 서명한 값과 달라 거부됐습니다. 중간에 값이 바뀐 실적입니다.",
+  NotAVerifier: "이 자산의 검증기관이 아닙니다.",
+  AlreadyAttested: "이 검증기관은 이미 대조했습니다.",
+  QuorumNotMet: "검증기관 서명이 모자랍니다. 정해진 수 이상이 함께 서명해야 합니다.",
+  UnitsListed: "매도 주문에 걸린 수량은 옮길 수 없습니다. 주문을 먼저 취소해 주세요.",
+  PriceTooHigh: "주문 가격이 바뀌었습니다. 새 가격을 확인해 주세요.",
+  SelfTrade: "자기 매도 주문은 살 수 없습니다.",
+  ConstraintDuplicateMutableAccount: "자기 매도 주문은 살 수 없습니다.",
+  NotMatured: "아직 만기가 되지 않았습니다.",
+  NothingToRetire: "소각할 수익권이 없습니다.",
 };
 
 export function explain(err: any): string {
