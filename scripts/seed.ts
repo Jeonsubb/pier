@@ -21,6 +21,7 @@ import {
 } from "@solana/web3.js";
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo } from "@solana/spl-token";
 import { demoMeter } from "../sdk/demo";
+import { makeConnection } from "../sdk/connection";
 import {
   AssetStatus,
   AssetType,
@@ -58,7 +59,7 @@ const DEMO_DIR = path.join(ROOT, "app/src/demo");
 const DATA_DIR = path.join(ROOT, "app/public/data");
 const KEYS_FILE = path.join(DEMO_DIR, "keys.json");
 
-const connection = new Connection(RPC_URL, "confirmed");
+const connection = makeConnection(RPC_URL, "confirmed");
 const sha256 = (data: string | Buffer) => Array.from(createHash("sha256").update(data).digest());
 
 const ROLES = [
@@ -205,7 +206,9 @@ async function main() {
 
   let payoutMint: PublicKey;
   const existingMint = sameCluster && deployment.payoutMint ? new PublicKey(deployment.payoutMint) : null;
-  if (existingMint && (await connection.getAccountInfo(existingMint))) {
+  // Reuse the test won token only if it really is a token mint on this cluster.
+  const mintInfo = existingMint ? await connection.getAccountInfo(existingMint) : null;
+  if (existingMint && mintInfo && !mintInfo.owner.equals(SystemProgram.programId) && mintInfo.data.length >= 82) {
     payoutMint = existingMint;
   } else {
     payoutMint = await createMint(connection, keys.admin, keys.admin.publicKey, null, 0);

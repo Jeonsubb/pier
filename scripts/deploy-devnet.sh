@@ -27,7 +27,7 @@ if [ "${1:-}" != "--seed" ]; then
     --program-id target/deploy/pier-keypair.json \
     --max-len 780000 \
     --keypair "$FUNDER" -u "$RPC_URL" \
-    --with-compute-unit-price 10000 --use-rpc
+    --with-compute-unit-price 20000 --max-sign-attempts 100
   solana program show "$PROGRAM_ID" -u "$RPC_URL"
 fi
 

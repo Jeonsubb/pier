@@ -186,12 +186,20 @@
 
 ## 실행
 
-Solana CLI, Anchor CLI, Node.js, Xcode가 필요합니다. Solana CLI 3.1.10, Anchor CLI 1.1.2, Node 26, Xcode 26.6에서 확인했습니다.
+Solana CLI, Anchor CLI, Node.js, Xcode가 필요합니다. Solana CLI 3.1.10과 Agave 4.4.2, Anchor CLI 1.1.2, Node 26, Xcode 26.6에서 확인했습니다.
 
 ```bash
 npm install
-anchor build                 # 프로그램 빌드
+anchor build                 # 프로그램과 IDL 빌드 (로컬 노드용 SBPF v0)
 ./scripts/demo.sh --reset    # 로컬 노드, 데모 데이터, 계정 서버를 켭니다
+```
+
+devnet은 SIMD-0500 이후 SBPF v3로 빌드한 프로그램만 새로 배포할 수 있습니다. Agave 4.4 이상의 도구로 v3를 빌드해 배포합니다.
+
+```bash
+cargo-build-sbf --arch v3 --tools-version v1.57 --manifest-path programs/pier/Cargo.toml --sbf-out-dir target/deploy-v3
+solana program deploy target/deploy-v3/pier.so --program-id target/deploy/pier-keypair.json --max-len 700000 -u devnet
+RPC_URL=https://api.devnet.solana.com npx tsx scripts/seed.ts
 ```
 
 스크립트를 켜 둔 채로 Xcode에서 `ios/Pier.xcodeproj`를 열고 시뮬레이터로 실행합니다. 웹 콘솔은 http://127.0.0.1:8787 입니다.
@@ -235,7 +243,7 @@ xcodebuild test -project ios/Pier.xcodeproj -scheme Pier \
 - 태양광 검증에 쓰는 일사량은 실제 관측·예보 자료입니다.
 - 화면의 배당수익률은 모의 실적을 1년으로 환산한 값이며 수익을 보장하지 않습니다.
 - 돈은 테스트 원화 토큰입니다.
-- 지금은 로컬 테스트 노드에서 동작합니다.
+- 프로그램은 솔라나 devnet에 배포돼 있습니다(`FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3`). 웹 데모는 브라우저에서 devnet에 바로 붙습니다.
 - 앱은 키를 갖지 않고, 계정 서버가 투자자를 대신해 서명합니다. 투자자, 발행인, 검증기관 계정은 저장소에 든 데모용 키(`app/src/demo/keys.json`)를 씁니다. 계량기 키도 데모용으로 자산마다 하나씩 정해진 방식으로 만들어 씁니다(`sdk/demo.ts`). 실제 계량기는 기기 안에 키를 둡니다. 실제 운영에서는 각 기관이 자기 키를 갖습니다.
 - 상품 사진은 같은 종류 설비의 참고 사진이며 실제 현장이 아닙니다.
 - 이 저장소의 수익권 토큰은 법적 권리 장부를 대신하지 않습니다. 실제 발행에서는 제도가 정한 장부가 따로 있고, 체인은 실적 검증과 정산 기록을 맡는 구조를 전제로 했습니다.

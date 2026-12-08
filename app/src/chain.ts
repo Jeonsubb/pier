@@ -2,6 +2,7 @@ import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { getOrCreateAssociatedTokenAccount, mintTo } from "@solana/spl-token";
 import { PierClient, PROGRAM_ID } from "../../sdk";
 import { demoMeter } from "../../sdk/demo";
+import { makeConnection } from "../../sdk/connection";
 import localDeployment from "./demo/deployment.localnet.json";
 import devnetDeployment from "./demo/deployment.devnet.json";
 import storedKeys from "./demo/keys.json";
@@ -23,7 +24,7 @@ export const config = (cluster === "devnet" ? devnetDeployment : localDeployment
   seededAt: string;
 };
 
-export const connection = new Connection(config.rpcUrl, "confirmed");
+export const connection = makeConnection(config.rpcUrl, "confirmed");
 export const payoutMint = new PublicKey(config.payoutMint);
 
 const keypairs: Record<string, Keypair> = Object.fromEntries(
