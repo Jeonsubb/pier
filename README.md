@@ -43,6 +43,22 @@
   </tr>
 </table>
 
+### 발행 과정
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/issue-offer.jpg" width="180" alt="청약 중인 상품"><br><sub>청약 중: 청약률과 최소 모집</sub></td>
+    <td align="center"><img src="docs/screenshots/issue-orderConfirm.jpg" width="180" alt="청약 확인"><br><sub>청약금은 마감까지 에스크로</sub></td>
+    <td align="center"><img src="docs/screenshots/issue-timeline.jpg" width="180" alt="발행 과정"><br><sub>서류 등록부터 운용까지</sub></td>
+    <td align="center"><img src="docs/screenshots/issue-docs.jpg" width="180" alt="서류 원문 대조"><br><sub>서류 원문과 체인 해시 대조</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/issue-mySubs.jpg" width="180" alt="청약 내역"><br><sub>청약 내역과 배정 결과</sub></td>
+    <td align="center"><img src="docs/screenshots/issue-console.jpg" width="180" alt="전자등록기관"><br><sub>전자등록기관: 심사 승인, 총량 대사</sub></td>
+    <td></td><td></td>
+  </tr>
+</table>
+
 ### 상품 상세
 
 <table>
