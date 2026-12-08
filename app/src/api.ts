@@ -3,7 +3,7 @@
 // calls it directly in the browser. Both get the same JSON.
 import { Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, createTransferCheckedInstruction } from "@solana/spl-token";
-import { AssetStatus, InvestorClass, InvestorStatus, ReportStatus, unitAccount } from "../../sdk";
+import { AssetStatus, InvestorClass, InvestorStatus, ReportStatus, pda, unitAccount } from "../../sdk";
 import {
   accounts,
   bytesOfHex,
@@ -110,6 +110,7 @@ export async function perform(name: string, body: any): Promise<ActionResponse> 
   try {
     for (const key of signersOf(name, body)) await ensureFees(key);
     const result = await action(body);
+    invalidateActivity();
     return {
       ok: true,
       warn: result.warn ?? false,
@@ -215,16 +216,41 @@ function statusText(record: any): string {
   return record.class === InvestorClass.Professional ? "전문투자자" : "일반투자자";
 }
 
+// On a public network the activity feed is slow to read (one request per
+// transaction), so it is refreshed in the background and the state never waits
+// for it; the next poll picks it up.
+let activityCache: { at: number; items: Awaited<ReturnType<typeof loadActivity>> } | null = null;
+let activityLoading: Promise<void> | null = null;
+function activityFor(assets: AssetView[]) {
+  if (IS_LOCAL) return loadActivity(assets, 40);
+  const stale = !activityCache || Date.now() - activityCache.at > 20_000;
+  if (stale && !activityLoading) {
+    activityLoading = loadActivity(assets, 20)
+      .then((items) => {
+        activityCache = { at: Date.now(), items };
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        activityLoading = null;
+      });
+  }
+  return Promise.resolve(activityCache?.items ?? []);
+}
+
+/** Forces the activity feed to refresh on the next state read (after an action). */
+export function invalidateActivity() {
+  if (activityCache) activityCache.at = 0;
+}
+
 export async function getState(accountId: string) {
   const account = accounts.find((a) => a.id === accountId) ?? accounts[0];
   const assets = await loadAssets();
-  const [portfolio, activity, people] = await Promise.all([
+  const [portfolio, people] = await Promise.all([
     loadPortfolio(account.id, assets),
-    // The public devnet RPC is rate limited, so read a shorter history there.
-    loadActivity(assets, IS_LOCAL ? 40 : 25),
-    Promise.all(
-      accounts.map(async (a) => {
-        const record = await reader.fetchInvestor(walletOf(a.id));
+    // All investor records in one request.
+    ((reader.program.account as any).investorRecord.fetchMultiple(accounts.map((a) => pda.investor(walletOf(a.id)))) as Promise<any[]>).then((records) =>
+      accounts.map((a, i) => {
+        const record = records[i];
         return {
           id: a.id,
           label: a.label,
@@ -237,15 +263,14 @@ export async function getState(accountId: string) {
       }),
     ),
   ]);
-  const supplies = await Promise.all(
-    assets.map(async (asset) => {
-      try {
-        return Number((await connection.getTokenSupply(asset.raw.unitMint)).value.amount);
-      } catch {
-        return null;
-      }
-    }),
-  );
+  // Token supply of every unit mint in one request (supply sits at byte 36 of a mint).
+  let supplies: (number | null)[] = assets.map(() => null);
+  try {
+    const mints = await connection.getMultipleAccountsInfo(assets.map((asset) => asset.raw.unitMint as PublicKey));
+    supplies = mints.map((m) => (m ? Number(m.data.readBigUInt64LE(36)) : null));
+  } catch {
+    /* shown as unknown */
+  }
   const listingsByAsset = await Promise.all(
     assets.map(async (asset) => {
       if (asset.status !== AssetStatus.Issued) return [];
@@ -265,19 +290,21 @@ export async function getState(accountId: string) {
       }
     }),
   );
-  const holders = await Promise.all(
-    assets.map(async (asset) => ({
-      assetId: asset.id,
-      holders: (
-        await Promise.all(
-          accounts.map(async (a) => {
-            const position = await reader.fetchPosition(asset.key, walletOf(a.id));
-            return { id: a.id, label: a.label, units: num(position?.units) };
-          }),
-        )
-      ).filter((h) => h.units > 0),
-    })),
-  );
+  // Every demo account's position in every asset, in one request.
+  const pairs = assets.flatMap((asset) => accounts.map((a) => ({ asset, a })));
+  const positionAccounts: any[] = pairs.length
+    ? await (reader.program.account as any).position.fetchMultiple(pairs.map((p) => pda.position(p.asset.key, walletOf(p.a.id))))
+    : [];
+  const holders = assets.map((asset) => ({
+    assetId: asset.id,
+    holders: pairs
+      .map((p, i) => ({ p, position: positionAccounts[i] }))
+      .filter(({ p }) => p.asset.id === asset.id)
+      .map(({ p, position }) => ({ id: p.a.id, label: p.a.label, units: num(position?.units) }))
+      .filter((h) => h.units > 0),
+  }));
+  // Last, so a background refresh of the feed never queues ahead of the reads above.
+  const activity = await activityFor(assets);
   const mine = portfolio.wallet.toBase58();
   return {
     network: config.cluster === "devnet" ? "솔라나 devnet" : "로컬 테스트 네트워크",

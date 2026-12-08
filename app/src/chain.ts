@@ -94,12 +94,10 @@ export async function giveTestWon(to: PublicKey, amount: number): Promise<string
 }
 
 export async function wonBalance(owner: PublicKey): Promise<number> {
+  // One request: the token amount sits at byte 64 of an SPL token account.
   const accounts = await connection.getTokenAccountsByOwner(owner, { mint: payoutMint });
   let total = 0;
-  for (const { pubkey } of accounts.value) {
-    const balance = await connection.getTokenAccountBalance(pubkey);
-    total += Number(balance.value.amount);
-  }
+  for (const { account } of accounts.value) total += Number(account.data.readBigUInt64LE(64));
   return total;
 }
 

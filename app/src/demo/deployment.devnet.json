@@ -2,7 +2,24 @@
   "cluster": "devnet",
   "rpcUrl": "https://api.devnet.solana.com",
   "programId": "FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3",
-  "payoutMint": "11111111111111111111111111111111",
-  "assets": {},
-  "seededAt": ""
+  "payoutMint": "EcUPdduCwW7MyM8AzNrvPJiherXtkf8awJDZfpQYp3an",
+  "assets": {
+    "solar": {
+      "id": 0,
+      "address": "2PA74dj19RHtpcUqbraM5K8rhKR5NezfGh5aVdSbaux5"
+    },
+    "ship": {
+      "id": 1,
+      "address": "JAPY8ynweJqN6iDgoSJzErN9xRw89pz8uA8xGfSCCyuZ"
+    },
+    "solar2": {
+      "id": 2,
+      "address": "6ZhZkUBhxtEKEwg8cfhX1sdvLcZTPigH91bN8PvGrHmC"
+    },
+    "ship2": {
+      "id": 3,
+      "address": "D67ek3o5CQYFuJu7rQhZd6MjMbCtWDVs2VyXoM6qkWYt"
+    }
+  },
+  "seededAt": "2026-12-08T08:12:03.943Z"
 }

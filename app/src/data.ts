@@ -204,11 +204,19 @@ function assetView(key: PublicKey, raw: any, reports: ReportView[]): AssetView {
   };
 }
 
+/** Reports of an asset in one request, using the count already known from the asset. */
+async function reportsOf(asset: PublicKey, count: number) {
+  if (count <= 0) return [];
+  const keys = Array.from({ length: count }, (_, i) => pda.report(asset, i));
+  const accounts = await (reader.program.account as any).report.fetchMultiple(keys);
+  return keys.map((publicKey, i) => ({ publicKey, account: accounts[i] })).filter((r) => r.account);
+}
+
 export async function loadAssets(): Promise<AssetView[]> {
   const assets = await reader.fetchAssets();
   return Promise.all(
     assets.map(async (a) => {
-      const reports = (await reader.fetchReports(a.publicKey)).map(reportView);
+      const reports = (await reportsOf(a.publicKey, num(a.account.reportCount))).map(reportView);
       return assetView(a.publicKey, a.account, reports);
     }),
   );
@@ -254,41 +262,45 @@ export type Portfolio = {
 export async function loadPortfolio(accountId: string, assets?: AssetView[]): Promise<Portfolio> {
   const wallet = walletOf(accountId);
   const list = assets ?? (await loadAssets());
-  const [record, balance, positions, subscriptions] = await Promise.all([
+  // Positions and subscriptions for every asset in two requests; what is
+  // claimable is worked out here from the asset's accumulator.
+  const accountsApi = reader.program.account as any;
+  const [record, balance, positionAccounts, subscriptionAccounts] = await Promise.all([
     reader.fetchInvestor(wallet),
     wonBalance(wallet),
-    Promise.all(
-      list.map(async (asset) => {
-        const [position, claimable] = await Promise.all([
-          reader.fetchPosition(asset.key, wallet),
-          reader.claimable(asset.key, wallet),
-        ]);
-        return {
-          asset,
-          units: num(position?.units),
-          locked: num(position?.locked),
-          listed: num(position?.listed),
-          claimable: Number(claimable),
-          claimed: num(position?.claimed),
-        };
-      }),
-    ),
-    Promise.all(
-      list.map(async (asset) => {
-        const s = await reader.fetchSubscription(asset.key, wallet);
-        return s
-          ? {
-              asset,
-              requested: num(s.requested),
-              paid: num(s.paid),
-              allocated: num(s.allocated),
-              refunded: num(s.refunded),
-              settled: Boolean(s.settled),
-            }
-          : null;
-      }),
-    ),
+    list.length ? accountsApi.position.fetchMultiple(list.map((a) => pda.position(a.key, wallet))) : [],
+    list.length ? accountsApi.subscription.fetchMultiple(list.map((a) => pda.subscription(a.key, wallet))) : [],
   ]);
+  const precision = 1_000_000_000_000n;
+  const positions = list.map((asset, i) => {
+    const position = positionAccounts[i];
+    let claimable = 0n;
+    if (position) {
+      const accumulated = (BigInt(position.units.toString()) * BigInt(asset.raw.accPerUnit.toString())) / precision;
+      claimable = BigInt(position.pending.toString()) + accumulated - BigInt(position.rewardDebt.toString());
+    }
+    return {
+      asset,
+      units: num(position?.units),
+      locked: num(position?.locked),
+      listed: num(position?.listed),
+      claimable: Number(claimable),
+      claimed: num(position?.claimed),
+    };
+  });
+  const subscriptions = list.map((asset, i) => {
+    const s = subscriptionAccounts[i];
+    return s
+      ? {
+          asset,
+          requested: num(s.requested),
+          paid: num(s.paid),
+          allocated: num(s.allocated),
+          refunded: num(s.refunded),
+          settled: Boolean(s.settled),
+        }
+      : null;
+  });
   const subs = subscriptions.filter(Boolean) as SubscriptionView[];
   const holdings = positions.filter((p) => p.units > 0 || p.claimable > 0 || p.claimed > 0);
   return {
@@ -349,14 +361,25 @@ const instructionNames: Record<string, string> = {
   Claim: "배당 수령",
 };
 
+const txCache = new Map<string, any>();
+
 export async function loadActivity(assets: AssetView[], limit = 40): Promise<Activity[]> {
   const byKey = new Map(assets.map((a) => [a.key.toBase58(), a]));
   const signatures = await connection.getSignaturesForAddress(PROGRAM_ID, { limit });
   const live = signatures.filter((s) => !s.err);
-  const txs = await connection.getTransactions(
-    live.map((s) => s.signature),
-    { maxSupportedTransactionVersion: 0, commitment: "confirmed" },
+  // Transactions never change once confirmed, so each is fetched once and kept.
+  const missing = live.filter((s) => !txCache.has(s.signature));
+  await Promise.all(
+    missing.map((s) =>
+      connection
+        .getTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" })
+        .then((tx) => {
+          if (tx) txCache.set(s.signature, tx);
+        })
+        .catch(() => undefined),
+    ),
   );
+  const txs = live.map((s) => txCache.get(s.signature) ?? null);
   const coder = (reader.program as any).coder;
   const out: Activity[] = [];
   live.forEach((s, i) => {

@@ -13,3 +13,4 @@ ios/build
 ios/DerivedData
 *.xcuserstate
 xcuserdata/
+dist-devnet
