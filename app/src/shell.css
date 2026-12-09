@@ -1,0 +1,302 @@
+/* Shell: desktop side panels, the trial notice, the signed-in chip and the institution console tabs. */
+
+/* ----- left panel ----- */
+
+.side-left .side-lead {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink);
+  letter-spacing: -0.2px;
+  margin-top: 10px;
+}
+.intro-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.intro-figures div {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 12px 12px 11px;
+  min-width: 0;
+}
+.intro-figures strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+}
+.intro-figures span {
+  display: block;
+  font-size: 12px;
+  color: var(--sub);
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.intro-links {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: 20px;
+  padding: 6px;
+  margin-top: 6px;
+}
+.intro-links button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 10px;
+  border-radius: 14px;
+  text-align: left;
+  color: var(--ink);
+}
+.intro-links button:hover {
+  background: var(--sunken);
+}
+.intro-link-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.intro-link-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.intro-link-text strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.intro-link-text small {
+  font-size: 12.5px;
+  color: var(--sub);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.intro-tour {
+  margin-top: 6px;
+}
+.intro-tour summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 12px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.intro-tour summary::-webkit-details-marker {
+  display: none;
+}
+.intro-tour summary:hover {
+  background: var(--surface);
+}
+.intro-tour[open] summary svg {
+  transform: rotate(180deg);
+}
+.intro-tour .tour {
+  margin-top: 2px;
+}
+.intro-tour .tour button {
+  font-size: 14px;
+  padding: 8px 12px;
+}
+.side-left .side-meta {
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+/* ----- trial notice: the one place that says what is not real ----- */
+
+.trial-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+  font-size: 12.5px;
+  color: var(--sub);
+  padding: 2px 4px;
+}
+.trial-line svg {
+  color: var(--dim);
+}
+.trial-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--sub);
+  background: var(--sunken);
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+.trial-line.strip {
+  display: none;
+}
+@media (min-width: 1000px) {
+  .trial-line.strip {
+    display: inline-flex;
+    position: fixed;
+    left: 50%;
+    bottom: 2px;
+    transform: translateX(-50%);
+    font-size: 12px;
+    padding: 0 6px;
+    height: 20px;
+    z-index: 5;
+  }
+  .trial-line.strip .trial-badge {
+    background: transparent;
+    padding: 0;
+    font-size: 12px;
+  }
+  .trial-line.inline {
+    display: none;
+  }
+}
+
+/* ----- signed-in chip ----- */
+
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px 0 5px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 0.5px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  color: var(--ink);
+}
+.account-chip .spinner {
+  margin-left: 8px;
+}
+.account-chip-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.account-chip-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+.account-chip-text strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.account-chip-text small {
+  font-size: 11px;
+  color: var(--sub);
+}
+.account-chip-text small.warn {
+  color: var(--warn);
+}
+.avatar.small {
+  width: 34px;
+  height: 34px;
+  font-size: 14px;
+  flex: none;
+  margin-right: 12px;
+}
+/* The same person on the other tabs, where the shared pill is used. */
+.account-pill > span:not(.spinner)::after {
+  content: " 님";
+}
+
+/* ----- institution console ----- */
+
+.role-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.role-tabs button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sub);
+  background: var(--surface);
+  white-space: nowrap;
+}
+.role-tabs button.on {
+  color: var(--canvas);
+  background: var(--ink);
+}
+.role-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--brand);
+}
+.role-tabs button.on .role-badge {
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+/* ----- guide ----- */
+
+.plain-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.plain-list li {
+  position: relative;
+  padding-left: 14px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--sub);
+}
+.plain-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.scroll-anchor {
+  scroll-margin-top: 72px;
+}

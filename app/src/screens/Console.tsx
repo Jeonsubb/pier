@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useRef, useState } from "react";
 import { templateList } from "../api";
 import { bps, clock, compactWon, count, dateTime, demandText, fullDay, metric, period, rangeText, units as unitsText, untilText, waitText, won } from "../format";
 import { Icon, IconName } from "../icons";
@@ -24,23 +24,73 @@ import {
   useNow,
 } from "../ui";
 
+type Role = "registrar" | "issuer" | "reporter" | "verifier" | "operator";
+
+const roles: { key: Role; label: string }[] = [
+  { key: "registrar", label: "전자등록기관" },
+  { key: "issuer", label: "발행인" },
+  { key: "reporter", label: "데이터 수집기" },
+  { key: "verifier", label: "검증기관" },
+  { key: "operator", label: "운영자" },
+];
+
+/** How many things are waiting for each role, for the badges on the role tabs. */
+function pendingByRole(assets: Asset[], asset: Asset, now: number): Record<Role, number> {
+  const stage = stageOf(asset, now);
+  const reserve = reserveOf(asset);
+  const slashable = reserve
+    ? asset.reports.filter((r) => r.reference > 0 && r.deviationBps > asset.toleranceBps && r.status !== Status.flagged && !reportExtras(r).slashed).length
+    : 0;
+  return {
+    registrar: assets.filter((a) => a.status === 0).length,
+    issuer:
+      asset.reports.filter((r) => r.status === Status.verified).length +
+      (stage === "closing" ? 1 : 0) +
+      (asset.status === 2 && now >= asset.maturityAt ? 1 : 0),
+    reporter: 0,
+    verifier: asset.waiting.submitted + asset.waiting.flagged + slashable,
+    operator: 0,
+  };
+}
+
 /**
- * Controls of the other participants: data collector, verifier, issuer, operator.
- * In production these are separate organisations with their own keys. Here they
- * are demo keys, so one person can run the whole cycle and watch the investor side react.
+ * What the institutions do: registrar, issuer, data collector, verifiers, operator.
+ * In production each is a separate organisation with its own key. Here the keys are
+ * trial keys, so one person can run the whole cycle, one role at a time.
  */
 export function Console() {
   const { state } = useStore();
+  const now = useNow();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
-  const header = <TopBar title="데모 콘솔" backTo="/more" />;
+  const [chosen, setChosen] = useState<Role | null>(null);
+  const first = useRef<Role | null>(null);
+  const header = <TopBar title="기관 콘솔" backTo="/more" />;
   const asset = state ? (state.assets.find((a) => a.id === selectedId) ?? state.assets[0]) : undefined;
   if (!state || !asset) return <Screen header={header}><LoadingOrError /></Screen>;
+  const pending = pendingByRole(state.assets, asset, now);
+  // Open on the first role that has something to do, and stay there until the user picks another.
+  if (first.current == null) first.current = roles.find((r) => pending[r.key] > 0)?.key ?? "reporter";
+  const role = chosen ?? first.current;
   const holders = state.holders.find((h) => h.assetId === asset.id)?.holders ?? [];
-  const items = state.activity.filter((a) => a.assetAddress == null || a.assetAddress === asset.address).slice(0, 12);
+  const items = state.activity.filter((a) => a.assetAddress == null || a.assetAddress === asset.address).slice(0, 6);
   return (
-    <Screen header={header}>
-      <p className="caption-13 dim" style={{ padding: "0 4px" }}>실제 서비스에서는 기관마다 따로 하는 일을 여기서 직접 실행해 볼 수 있어요.</p>
+    <Screen header={header} tabbar={false}>
+      <div className="role-tabs" role="tablist" aria-label="역할">
+        {roles.map((r) => (
+          <button
+            key={r.key}
+            role="tab"
+            aria-selected={role === r.key}
+            className={role === r.key ? "on" : ""}
+            data-testid={`role-${r.key}`}
+            onClick={() => setChosen(r.key)}
+          >
+            {r.label}
+            {pending[r.key] > 0 && <span className="role-badge num">{pending[r.key]}</span>}
+          </button>
+        ))}
+      </div>
       <div className="popover-anchor">
         <button className="asset-picker" onClick={() => setPicking((v) => !v)}>
           <Thumb asset={asset} size={32} />
@@ -72,18 +122,21 @@ export function Console() {
         )}
       </div>
       <FlowCard asset={asset} />
-      <IssuerCard asset={asset} onCreated={() => setSelectedId(state.assets.length)} />
-      <RegistrarCard assets={state.assets} onSelect={setSelectedId} />
-      <ReporterCard asset={asset} />
-      <VerifierCard asset={asset} />
-      <OperatorCard asset={asset} accounts={state.accounts} holders={holders} />
-      <SectionHeader title="기록" />
+      {role === "registrar" && <RegistrarCard assets={state.assets} onSelect={setSelectedId} />}
+      {role === "issuer" && <IssuerCard asset={asset} onCreated={() => setSelectedId(state.assets.length)} />}
+      {role === "reporter" && <ReporterCard asset={asset} />}
+      {role === "verifier" && <VerifierCard asset={asset} />}
+      {role === "operator" && <OperatorCard asset={asset} accounts={state.accounts} holders={holders} />}
+      <SectionHeader title="이 상품의 최근 기록" />
       <Card pad={16}>
         {items.length === 0 && <p className="label dim">아직 기록이 없어요.</p>}
         {items.map((item) => (
           <ActivityRow key={item.signature} item={item} />
         ))}
       </Card>
+      <p className="fineprint">
+        실제 서비스에서는 기관마다 자기 키로 서명합니다. 체험판에서는 역할을 바꿔 가며 직접 실행해 볼 수 있어요.
+      </p>
     </Screen>
   );
 }
@@ -192,7 +245,7 @@ function ReporterCard({ asset }: { asset: Asset }) {
     else show(`예상대로 거부됐어요: ${r.error}`, "warn");
   };
   return (
-    <PartyCard icon="gauge" title="데이터 수집기" subtitle="설비 실적을 기간별로 제출">
+    <PartyCard icon="gauge" title="데이터 수집기" subtitle="계량기가 서명한 실적을 기간마다 체인에 제출합니다">
       <div className="button-row">
         <AsyncButton className="pill pill-brand" disabled={!issued} onClick={() => act("process/submit", { assetId: asset.id, inflate: false })}>
           다음 실적 제출
@@ -202,7 +255,7 @@ function ReporterCard({ asset }: { asset: Asset }) {
       </div>
       {!issued && <Footnote>발행이 끝나 운용 중인 상품만 실적을 낼 수 있어요.</Footnote>}
       <Footnote>
-        계량기 키(데모)로 서명한 값과 원본 자료의 해시가 함께 기록돼요. 부풀린 값은 계량기가 서명했어도 다음 단계의 대조에서 걸리고,
+        계량기 키로 서명한 값과 원본 자료의 해시가 함께 기록돼요. 부풀린 값은 계량기가 서명했어도 다음 단계의 대조에서 걸리고,
         서명한 뒤에 값을 바꾸면 프로그램이 아예 받지 않아요. 아직 끝나지 않은 기간이나 이미 낸 기간도 받지 않아요.
       </Footnote>
     </PartyCard>
@@ -227,7 +280,7 @@ function VerifierCard({ asset }: { asset: Asset }) {
     if (r.ok) setSceneOf(index);
   };
   return (
-    <PartyCard icon="seal" title="검증기관" subtitle={`${asset.verifiers.join(", ")} 중 ${asset.quorum}곳 확인`}>
+    <PartyCard icon="seal" title="검증기관" subtitle={`독립 자료로 기준값을 내 실적과 대조합니다. ${asset.verifiers.length}곳 중 ${asset.quorum}곳이 확인해야 해요`}>
       {waiting.length === 0 && flagged.length === 0 && <Footnote>대조를 기다리는 실적이 없어요.</Footnote>}
       {waiting.map((r) => (
         <TaskRow
@@ -289,7 +342,7 @@ function IssuerCard({ asset, onCreated }: { asset: Asset; onCreated: () => void 
   const ready = asset.reports.filter((r) => r.status === Status.verified);
   const stage = stageOf(asset, now);
   return (
-    <PartyCard icon="bank" title="발행인" subtitle="상품 등록, 청약 마감과 배정, 수익 정산">
+    <PartyCard icon="bank" title="발행인" subtitle="상품을 등록하고, 검증을 통과한 기간의 수익을 넣어 정산합니다">
       {(stage === "offering" || stage === "closing" || stage === "upcoming") && (
         <TaskRow
           title="청약 마감·배정"
@@ -331,7 +384,7 @@ function IssuerCard({ asset, onCreated }: { asset: Asset; onCreated: () => void 
         </TaskRow>
       )}
       {stage === "issued" && (
-        <Footnote>통과하지 못한 기간은 정산할 수 없어요. 데모에서는 판매 대금이 들어온 것으로 보고 테스트 원화를 채웁니다.</Footnote>
+        <Footnote>통과하지 못한 기간은 정산할 수 없어요. 체험판에서는 판매 대금이 들어온 것으로 보고 테스트 원화로 정산합니다.</Footnote>
       )}
       {(stage === "issued" || stage === "redeemed") && <MaturityTasks asset={asset} />}
       <div>
@@ -408,7 +461,7 @@ function RegistrarCard({ assets, onSelect }: { assets: Asset[]; onSelect: (id: n
   const drafts = assets.filter((a) => a.status === 0);
   const issued = assets.filter((a) => a.status === 2 || a.status === 4);
   return (
-    <PartyCard icon="stamp" title="전자등록기관" subtitle="발행 심사와 총량 대사">
+    <PartyCard icon="stamp" title="전자등록기관" subtitle="서류를 심사해 발행을 승인하고, 토큰 총량을 장부와 맞춰 봅니다">
       <strong className="row-title-15">발행 심사</strong>
       {drafts.length === 0 && <Footnote>심사를 기다리는 상품이 없어요.</Footnote>}
       {drafts.map((a) => (
@@ -450,12 +503,12 @@ function RegistrarCard({ assets, onSelect }: { assets: Asset[]; onSelect: (id: n
 }
 
 const maturities = [
-  { label: "마감 10분 뒤 (데모)", minutes: 10 },
+  { label: "마감 10분 뒤 (체험용)", minutes: 10 },
   { label: "20년", minutes: 20 * 365 * 24 * 60 },
 ];
 
 const periods = [
-  { label: "3분 (데모)", minutes: 3 },
+  { label: "3분 (체험용)", minutes: 3 },
   { label: "1일", minutes: 1_440 },
   { label: "7일", minutes: 10_080 },
 ];
@@ -515,7 +568,7 @@ function NewAssetSheet({ onClose, onCreated }: { onClose: () => void; onCreated:
           ))}
         </div>
         <p className="caption dim prose-tight" style={{ marginTop: 10 }}>
-          1좌 10,000원, 최소 모집 60%. 검증기관 3곳 중 2곳 확인, 계량기 키는 데모용으로 만들어요. 증권신고서, 투자설명서, 실사 보고서, 계약서의 해시를 기록하고 수익권 토큰을 만들 준비를
+          1좌 10,000원, 최소 모집 60%. 검증기관 3곳 중 2곳 확인, 계량기 키는 체험용으로 만들어요. 증권신고서, 투자설명서, 실사 보고서, 계약서의 해시를 기록하고 수익권 토큰을 만들 준비를
           해요. 등록하면 전자등록기관의 발행 심사를 기다립니다. 청약 기간은 등록한 때부터 계산되니, 3분으로 등록했다면 바로 심사
           승인을 눌러 주세요.
         </p>
@@ -552,7 +605,7 @@ function OperatorCard({ asset, accounts, holders }: { asset: Asset; accounts: Ac
     void act("process/investor", { account, approved, professional });
   };
   return (
-    <PartyCard icon="shield" title="플랫폼 운영자" subtitle="누가 보유할 수 있는지 관리">
+    <PartyCard icon="shield" title="플랫폼 운영자" subtitle="보유 자격을 관리하고, 법적 사유가 있을 때 이전과 처분을 제한합니다">
       <div>
         {accounts.map((a) => (
           <div key={a.id} className="operator-row">

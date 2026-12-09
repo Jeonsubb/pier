@@ -2,8 +2,8 @@ import { assetTypeName, compactWon, count, cycle, dateTime, units, untilText, wo
 import { Icon } from "../icons";
 import { nowSec, Asset, Holding, earned, earnedRatio, photoOf, portfolioTotal, stageOf, stageOrder } from "../model";
 import { go, goTab, useStore } from "../store";
+import { AccountChip, TrialLine } from "./More";
 import {
-  ActivityRow,
   AsyncButton,
   Card,
   Chip,
@@ -17,7 +17,6 @@ import {
   SectionHeader,
   StageChip,
   Thumb,
-  TopBar,
   demandLabel,
   stageText,
   useNow,
@@ -25,7 +24,17 @@ import {
 
 export function Home() {
   const { state } = useStore();
-  const header = <TopBar wordmark account />;
+  const header = (
+    <header className="topbar">
+      <div className="topbar-side">
+        <span className="wordmark">Pier</span>
+      </div>
+      <div className="topbar-title" />
+      <div className="topbar-side end">
+        <AccountChip />
+      </div>
+    </header>
+  );
   if (!state) return <Screen header={header}><LoadingOrError variant="home" /></Screen>;
   const held = state.portfolio.holdings.filter((h) => h.units > 0);
   const now = nowSec();
@@ -35,6 +44,7 @@ export function Home() {
     .sort((a, b) => stageOrder[stageOf(a, now)] - stageOrder[stageOf(b, now)] || (b.annualYield ?? -1) - (a.annualYield ?? -1));
   return (
     <Screen header={header}>
+      <TrialLine />
       <InvestmentCard />
       <Card pad={16}>
         <div className="row-between" style={{ padding: "0 4px 6px" }}>
@@ -43,12 +53,7 @@ export function Home() {
         </div>
         {held.length === 0 ? (
           <div style={{ padding: "6px 4px" }}>
-            <p className="label dim" style={{ whiteSpace: "pre-line" }}>
-              {"아직 보유한 상품이 없어요.\n청약 중인 상품을 둘러보세요."}
-            </p>
-            <button className="pill pill-brand" style={{ marginTop: 12 }} onClick={() => goTab("/products")}>
-              상품 둘러보기
-            </button>
+            <p className="label dim">아직 보유한 상품이 없어요. 아래 청약 중인 상품에서 시작해 보세요.</p>
           </div>
         ) : (
           held.map((h) => {
@@ -57,7 +62,7 @@ export function Home() {
           })
         )}
       </Card>
-      <SectionHeader title="청약할 수 있는 상품" trailing="전체 보기" onTrailing={() => goTab("/products")} />
+      <SectionHeader title="청약 중인 상품" trailing="전체 보기" onTrailing={() => goTab("/products")} />
       {offers.length === 0 && (
         <Card>
           <p className="label dim">지금 청약을 받는 상품이 없어요. 새 상품은 발행 심사를 거쳐 청약이 열립니다.</p>
@@ -79,13 +84,6 @@ export function Home() {
           </Card>
         </>
       )}
-      <SectionHeader title="최근 소식" trailing="전체 보기" onTrailing={() => goTab("/news")} />
-      <Card pad={16}>
-        {state.activity.length === 0 && <p className="label dim">아직 소식이 없어요.</p>}
-        {state.activity.slice(0, 3).map((item) => (
-          <ActivityRow key={item.signature} item={item} />
-        ))}
-      </Card>
       <p className="fineprint">
         배당수익률은 지금까지 정산된 실적을 1년으로 환산한 값이며 앞으로의 수익을 보장하지 않습니다. 투자 전에 상품 정보와
         유의사항을 확인해 주세요.
@@ -122,7 +120,7 @@ function InvestmentCard() {
           <span className="caption dim">예치금</span>
           <strong className="num">{won(p.balance)}</strong>
         </div>
-        <AsyncButton onClick={() => act("faucet")}>채우기</AsyncButton>
+        <AsyncButton onClick={() => act("faucet")}>입금</AsyncButton>
       </div>
       {p.pendingSubscriptions > 0 && (
         <div className="row-between" style={{ marginTop: 14 }}>

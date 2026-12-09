@@ -1,11 +1,12 @@
+import "./shell.css";
 import { config, explorerUrl } from "./chain";
-import { timeOfDay } from "./format";
+import { compactWon, pct, timeOfDay } from "./format";
 import { Icon, IconName } from "./icons";
 import { shortWallet } from "./model";
 import { AssetScreen } from "./screens/Asset";
 import { Console } from "./screens/Console";
 import { Home } from "./screens/Home";
-import { Connection, Credits, Guide, More } from "./screens/More";
+import { Connection, Credits, Guide, More, TrialLine } from "./screens/More";
 import { My } from "./screens/My";
 import { News, PipelineCard } from "./screens/News";
 import { Products } from "./screens/Products";
@@ -35,8 +36,10 @@ function screenFor(route: Route) {
       return { tab: "my" as Tab, view: <My /> };
     case "news":
       return { tab: "news" as Tab, view: <News /> };
+    case "console":
+      return { tab: null, view: <Console /> };
     case "more":
-      if (second === "console") return { tab: "more" as Tab, view: <Console /> };
+      if (second === "console") return { tab: null, view: <Console /> };
       if (second === "guide") return { tab: null, view: <Guide /> };
       if (second === "connection") return { tab: null, view: <Connection /> };
       if (second === "credits") return { tab: null, view: <Credits /> };
@@ -80,21 +83,40 @@ function PhoneApp() {
   );
 }
 
-/** Desktop only: what this is and how to try it. */
+/** Desktop only: what the service is, three live figures, and where to go. */
 function IntroPanel() {
-  const { state, switchAccount } = useStore();
+  const { state } = useStore();
   const programId = state?.programId ?? config.programId;
-  const firstOffer = state?.assets.find((a) => a.open);
-  const traded = state?.assets.find((a) => a.status === 2 && a.listings.length > 0);
+  const assets = state?.assets ?? [];
+  const firstOffer = assets.find((a) => a.open);
+  const traded = assets.find((a) => a.status === 2 && a.listings.length > 0);
+  const running = assets.filter((a) => a.status === 2).length;
+  const toInvestors = assets.reduce((sum, a) => sum + a.totalToInvestors, 0);
+  let checked = 0;
+  let passed = 0;
+  for (const a of assets) {
+    for (const r of a.reports) {
+      if (r.reference > 0) {
+        checked += 1;
+        if (r.deviationBps <= a.toleranceBps) passed += 1;
+      }
+    }
+  }
+  const figures: [string, string][] = [
+    ["운용 중 상품", state ? `${running}개` : "-"],
+    ["누적 투자자 배당", state ? compactWon(toInvestors) : "-"],
+    ["검증 통과율", state && checked > 0 ? pct(passed / checked, 1) : "-"],
+  ];
+  const links: [IconName, string, string, () => void][] = [
+    ["globe", "부산 관제 화면", "지도 위에서 보는 정산과 탄소감축", () => go("/live")],
+    ["sliders", "기관 콘솔", "발행인, 검증기관 등 기관이 하는 일", () => go("/console")],
+    ["book", "서비스 안내", "발행부터 배당까지 어떻게 움직이나", () => go("/more/guide")],
+  ];
   const tour: [string, () => void][] = [
-    ["청약 중인 상품에 청약하고 서류 원문 대조해 보기", () => go(firstOffer ? `/asset/${firstOffer.id}` : "/products")],
-    ["운용 중인 상품을 다른 보유자에게서 매수하기", () => go(traded ? `/asset/${traded.id}?tab=market` : "/products")],
-    ["데모 콘솔에서 새 상품 등록, 심사 승인, 마감·배정", () => go("/more/console")],
-    ["실적 제출과 대조(검증기관 2곳), 부풀린 실적 보류", () => go("/more/console")],
-    ["값 바꿔 제출하면 계량기 서명이 맞지 않아 거부되는지 보기", () => go("/more/console")],
-    ["만기가 된 상품의 상환과 수익권 소각", () => go("/more/console")],
-    ["박서준 계좌로 바꿔 청약이 거부되는지 보기", () => switchAccount("investorD")],
-    ["발표용 부산 관제 화면 열기", () => go("/live")],
+    ["청약 중인 상품에 청약해 보기", () => go(firstOffer ? `/asset/${firstOffer.id}` : "/products")],
+    ["운용 중인 상품의 검증 기록 보기", () => go(traded ? `/asset/${traded.id}?tab=verification` : "/products")],
+    ["다른 보유자에게서 매수하기", () => go(traded ? `/asset/${traded.id}?tab=market` : "/products")],
+    ["기관 콘솔에서 부풀린 실적이 걸리는지 보기", () => go("/console")],
   ];
   return (
     <aside className="side side-left">
@@ -105,18 +127,45 @@ function IntroPanel() {
           <p>부산 실물자산 수익권</p>
         </div>
       </div>
-      <p className="side-lead">부산의 실물자산에 조각으로 투자하고, 검증을 통과한 실적만큼 배당을 받는 서비스입니다.</p>
-      <h2 className="side-title">둘러보는 순서</h2>
-      <ol className="tour">
-        {tour.map(([label, run], i) => (
-          <li key={label}>
-            <button onClick={run}>
-              <span className="tour-num">{i + 1}</span>
-              <span>{label}</span>
-            </button>
-          </li>
+      <p className="side-lead">검증을 통과한 실적만큼만 배당되는 부산 실물자산 투자</p>
+      <div className="intro-figures">
+        {figures.map(([label, value]) => (
+          <div key={label}>
+            <strong className="num">{value}</strong>
+            <span>{label}</span>
+          </div>
         ))}
-      </ol>
+      </div>
+      <nav className="intro-links" aria-label="바로 가기">
+        {links.map(([icon, title, detail, run]) => (
+          <button key={title} onClick={run}>
+            <span className="intro-link-icon">
+              <Icon name={icon} size={18} stroke={1.9} />
+            </span>
+            <span className="intro-link-text">
+              <strong>{title}</strong>
+              <small>{detail}</small>
+            </span>
+            <Icon name="chevronRight" size={14} stroke={2.6} className="dim" />
+          </button>
+        ))}
+      </nav>
+      <details className="intro-tour">
+        <summary>
+          처음이라면 3분 둘러보기
+          <Icon name="chevronDown" size={14} stroke={2.6} />
+        </summary>
+        <ol className="tour">
+          {tour.map(([label, run], i) => (
+            <li key={label}>
+              <button onClick={run}>
+                <span className="tour-num">{i + 1}</span>
+                <span>{label}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </details>
       <div className="side-meta">
         <div>
           <span className={`live-dot ${state ? "on" : ""}`} />
@@ -126,9 +175,6 @@ function IntroPanel() {
           프로그램 {shortWallet(programId)} <Icon name="arrowUpRight" size={12} stroke={2.4} />
         </a>
       </div>
-      <p className="side-note">
-        화면의 숫자는 모두 솔라나에 기록된 값을 읽어 온 것입니다. 예치금은 테스트 원화이고 설비와 선박은 가상입니다.
-      </p>
     </aside>
   );
 }
@@ -139,23 +185,24 @@ function LivePanel() {
   return (
     <aside className="side side-right">
       <div className="side-head">
-        <h2 className="side-title">체인 기록</h2>
+        <h2 className="side-title">실시간 기록</h2>
         <span className="side-updated">
           {loading ? "읽는 중" : updatedAt ? `${timeOfDay(updatedAt)} 기준` : ""}
         </span>
       </div>
       {state ? (
         <>
+          <div className="card side-feed" style={{ padding: 16 }}>
+            {state.activity.slice(0, 6).map((item) => (
+              <ActivityRow key={item.signature} item={item} />
+            ))}
+            {state.activity.length === 0 && <p className="label dim">아직 기록이 없어요.</p>}
+          </div>
+          <h2 className="side-title">상품 현황</h2>
           <div className="side-stack">
             {state.assets.map((a) => (
               <PipelineCard key={a.id} asset={a} compact />
             ))}
-          </div>
-          <div className="card side-feed" style={{ padding: 16 }}>
-            {state.activity.slice(0, 10).map((item) => (
-              <ActivityRow key={item.signature} item={item} />
-            ))}
-            {state.activity.length === 0 && <p className="label dim">아직 기록이 없어요.</p>}
           </div>
         </>
       ) : (
@@ -185,6 +232,7 @@ export function App() {
       <IntroPanel />
       <PhoneApp />
       <LivePanel />
+      <TrialLine variant="strip" />
     </div>
   );
 }

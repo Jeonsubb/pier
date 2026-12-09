@@ -24,10 +24,10 @@ export function News() {
         .map((a) => (
           <PipelineCard key={a.id} asset={a} />
         ))}
-      <SectionHeader title="소식" />
+      <SectionHeader title="최근 기록" />
       {state.activity.length === 0 && (
         <Card>
-          <p className="label dim">아직 소식이 없어요.</p>
+          <p className="label dim">아직 기록이 없어요.</p>
         </Card>
       )}
       {days.map((d) => (
