@@ -310,6 +310,7 @@ struct BuyFlow: View {
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(submitting)
+        .hostsTxProgress()
     }
 
     // MARK: Quantity
@@ -474,12 +475,17 @@ struct BuyFlow: View {
 
             Spacer()
 
+            if submitting, let flight = store.tx {
+                TxProgressView(flight: flight)
+                    .padding(.bottom, 10)
+                    .transition(.opacity)
+            }
             Button {
                 submit()
             } label: {
                 ZStack {
                     Text("\(Fmt.won(cost)) 매수하기").opacity(submitting ? 0 : 1)
-                    if submitting { ProgressView().tint(.white) }
+                    if submitting { Text("솔라나에 보내는 중") }
                 }
             }
             .buttonStyle(FillButtonStyle(color: Palette.up))
@@ -554,6 +560,13 @@ struct BuyFlow: View {
                     .foregroundStyle(Palette.brand)
                 }
                 .padding(.top, 14)
+            }
+            if result.ok, let seconds = store.lastTxSeconds {
+                Text("솔라나 확정까지 \(seconds)초")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.dim)
+                    .padding(.top, 6)
             }
             Spacer()
             Spacer()
@@ -656,6 +669,9 @@ struct SellSheet: View {
                             }
                         }
                     }
+                    if let flight = store.tx, store.isBusy {
+                        TxProgressView(flight: flight)
+                    }
                     AsyncButton {
                         if await store.act("list", ["assetId": asset.id, "units": units, "price": price]) { dismiss() }
                     } label: {
@@ -673,6 +689,7 @@ struct SellSheet: View {
                 .padding(.bottom, 12)
             }
             .background(Palette.surface)
+            .hostsTxProgress()
             .navigationTitle("매도 주문")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

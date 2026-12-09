@@ -144,6 +144,8 @@ final class WalkthroughTests: XCTestCase {
         pause(0.6)
         if let shotPrefix { shot("\(shotPrefix)-confirm") }
         tap(app.buttons["order-confirm"], "청약 확인")
+        pause(0.3)
+        if let shotPrefix { shot("\(shotPrefix)-sending") }
         let accepted = text(containing: expect)
         let refused = text(containing: "청약이 거부됐어요")
         let deadline = Date().addingTimeInterval(40)
@@ -216,22 +218,82 @@ final class WalkthroughTests: XCTestCase {
         tap(app.buttons["detail-tab-검증"], "검증 탭")
         pause(0.8)
         shot("product-verification")
-        tap(app.buttons["detail-tab-정보"], "정보 탭")
+        if app.otherElements["trust-card"].waitForExistence(timeout: 3) {
+            reveal(app.otherElements["trust-card"], "신뢰 이력")
+            pause(0.6)
+            shot("product-trust")
+        }
+
+        // The verification scene of a day the meter over-reported and the verifiers corrected.
+        // Report 8 is the seeded day whose meter over-reported and was corrected (hourly files exist).
+        var corrected = app.buttons["report-row-8"]
+        if !corrected.waitForExistence(timeout: 3) || !corrected.label.contains("정정 전 편차") {
+            corrected = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "정정 전 편차")).firstMatch
+        }
+        if reveal(corrected, "정정된 실적", timeout: 10) {
+            corrected.tap()
+            XCTAssertTrue(app.otherElements["verification-scene"].waitForExistence(timeout: 10)
+                || app.staticTexts["그날 일사량으로 다시 계산"].waitForExistence(timeout: 5), "검증 장면이 뜨지 않음")
+            pause(2.0)
+            shot("verification-scene-corrected")
+            app.swipeUp()
+            pause(0.6)
+            shot("verification-scene-details")
+            tap(app.buttons["닫기"], "실적 닫기")
+            pause(0.8)
+        }
+        // A report the verifiers held.
+        // Report 19 is the seeded day left held.
+        var held = app.buttons["report-row-19"]
+        if !held.waitForExistence(timeout: 3) || !held.label.contains("확인 필요") {
+            held = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "확인 필요")).firstMatch
+        }
+        if held.waitForExistence(timeout: 3), reveal(held, "보류된 실적", timeout: 5) {
+            held.tap()
+            pause(2.0)
+            shot("verification-scene-held")
+            tap(app.buttons["닫기"], "실적 닫기")
+            pause(0.8)
+        }
+
+        tapRevealed(app.buttons["detail-tab-정보"], "정보 탭")
         pause(0.8)
         shot("product-info")
+        if app.otherElements["reserve-card"].waitForExistence(timeout: 3) {
+            reveal(app.otherElements["reserve-card"], "운용사 보증금")
+            pause(0.6)
+            shot("product-reserve")
+        }
+        goBack()
+
+        // The ship: fuel against the recomputed baseline.
+        app.swipeDown()
+        openAsset(1)
+        tapRevealed(app.buttons["detail-tab-검증"], "검증 탭")
+        pause(0.8)
+        let leg = app.buttons["report-row-7"]
+        if reveal(leg, "정산된 항차", timeout: 10) {
+            leg.tap()
+            pause(2.0)
+            shot("verification-scene-ship")
+            tap(app.buttons["닫기"], "실적 닫기")
+            pause(0.8)
+        }
         goBack()
 
         openTab("상품")
         shot("products")
-        // A product that reached maturity: paid out and retired.
-        openAsset(4)
-        shot("redeemed")
-        tap(app.buttons["detail-tab-정보"], "정보 탭")
-        pause(0.8)
-        app.swipeUp()
-        pause(0.8)
-        shot("redeemed-timeline")
-        goBack()
+        // A product that reached maturity, when the chain has one.
+        if app.buttons["product-row-4"].waitForExistence(timeout: 3) {
+            openAsset(4)
+            shot("redeemed")
+            tap(app.buttons["detail-tab-정보"], "정보 탭")
+            pause(0.8)
+            app.swipeUp()
+            pause(0.8)
+            shot("redeemed-timeline")
+            goBack()
+        }
         openTab("내 자산")
         shot("my")
         app.swipeUp()
@@ -286,6 +348,8 @@ final class WalkthroughTests: XCTestCase {
         pause(0.6)
         shot("buy-confirm")
         tap(app.buttons["order-confirm"], "매수 확인")
+        pause(0.3)
+        shot("buy-sending")
         XCTAssertTrue(text(containing: "매수가 체결됐어요").waitForExistence(timeout: 40), "체결 화면이 뜨지 않음")
         pause(1)
         shot("buy-done")

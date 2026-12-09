@@ -26,6 +26,8 @@ struct AppState: Codable, Equatable {
     var activity: [Activity]
     /// Server time of this snapshot.
     var now: Int
+    /// Verification record per issuer, across their products.
+    var issuers: [IssuerTrust]
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -38,6 +40,113 @@ struct AppState: Codable, Equatable {
         holders = c.lenient(.holders, [])
         activity = c.lenient(.activity, [])
         now = c.lenient(.now, Wall.now)
+        issuers = c.lenient(.issuers, [])
+    }
+}
+
+/// The operator's performance bond: part of its share of every settlement is
+/// held, and goes to investors when a report it submitted turns out inflated.
+struct Reserve: Codable, Hashable {
+    /// Share of the operator's cut held back at each settlement.
+    var bps: Int
+    var balance: Int
+    /// Everything held back so far, before slashes and releases.
+    var withheldTotal: Int
+    var slashedTotal: Int
+    var releasedTotal: Int
+    var slashes: [Slash]
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bps = c.lenient(.bps, 0)
+        balance = c.lenient(.balance, 0)
+        withheldTotal = c.lenient(.withheldTotal, 0)
+        slashedTotal = c.lenient(.slashedTotal, 0)
+        releasedTotal = c.lenient(.releasedTotal, 0)
+        slashes = c.lenient(.slashes, [])
+    }
+}
+
+struct Slash: Codable, Hashable, Identifiable {
+    var index: Int
+    var period: String
+    var amount: Int
+    var deviationBps: Int
+    var at: Int
+    var id: String { "\(index)-\(at)" }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = c.lenient(.index, 0)
+        period = c.lenient(.period, "")
+        amount = c.lenient(.amount, 0)
+        deviationBps = c.lenient(.deviationBps, 0)
+        at = c.lenient(.at, 0)
+    }
+}
+
+/// How often a product's reports passed verification, computed from the chain.
+struct TrustRecord: Codable, Hashable {
+    var reports: Int
+    var settled: Int
+    var flagged: Int
+    var rejected: Int
+    /// 0...1, nil until a report has been decided.
+    var passRate: Double?
+    var avgDeviationBps: Int
+    var slashedTotal: Int
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reports = c.lenient(.reports, 0)
+        settled = c.lenient(.settled, 0)
+        flagged = c.lenient(.flagged, 0)
+        rejected = c.lenient(.rejected, 0)
+        passRate = c.lenient(.passRate, nil as Double?)
+        avgDeviationBps = c.lenient(.avgDeviationBps, 0)
+        slashedTotal = c.lenient(.slashedTotal, 0)
+    }
+}
+
+struct IssuerTrust: Codable, Hashable, Identifiable {
+    var name: String
+    var assets: Int
+    var reports: Int
+    var passRate: Double?
+    var flagged: Int
+    var rejected: Int
+    var slashedTotal: Int
+    var id: String { name }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = c.lenient(.name, "")
+        assets = c.lenient(.assets, 0)
+        reports = c.lenient(.reports, 0)
+        passRate = c.lenient(.passRate, nil as Double?)
+        flagged = c.lenient(.flagged, 0)
+        rejected = c.lenient(.rejected, 0)
+        slashedTotal = c.lenient(.slashedTotal, 0)
+    }
+}
+
+/// Reference value of the verified carbon reduction. Not paid out; shown for context.
+struct CarbonValue: Codable, Hashable {
+    var tonnes: Double
+    var refPriceKrwPerT: Int
+    var refPriceLabel: String
+    var source: String
+    var valueKrw: Int
+    var note: String
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tonnes = c.lenient(.tonnes, 0)
+        refPriceKrwPerT = c.lenient(.refPriceKrwPerT, 0)
+        refPriceLabel = c.lenient(.refPriceLabel, "")
+        source = c.lenient(.source, "")
+        valueKrw = c.lenient(.valueKrw, 0)
+        note = c.lenient(.note, "")
     }
 }
 
@@ -268,6 +377,9 @@ struct Asset: Codable, Identifiable, Hashable {
     var docHash: String
     var explorer: String
     var reports: [Report]
+    var reserve: Reserve?
+    var trust: TrustRecord?
+    var carbon: CarbonValue?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -324,6 +436,9 @@ struct Asset: Codable, Identifiable, Hashable {
         docHash = c.lenient(.docHash, "")
         explorer = c.lenient(.explorer, "")
         reports = c.lenient(.reports, [])
+        reserve = c.lenient(.reserve, nil as Reserve?)
+        trust = c.lenient(.trust, nil as TrustRecord?)
+        carbon = c.lenient(.carbon, nil as CarbonValue?)
     }
 
     var stage: AssetStage {
@@ -416,6 +531,9 @@ struct Report: Codable, Identifiable, Hashable {
     var attestations: [Attestation]
     /// The meter's signature over this report was checked when it was submitted.
     var meterSigned: Bool
+    /// The report was found inflated and part of the operator's bond went to investors.
+    var slashed: Bool
+    var slashAmount: Int
     var id: Int { index }
 
     init(from decoder: Decoder) throws {
@@ -438,6 +556,8 @@ struct Report: Codable, Identifiable, Hashable {
         explorer = c.lenient(.explorer, "")
         attestations = c.lenient(.attestations, [])
         meterSigned = c.lenient(.meterSigned, false)
+        slashed = c.lenient(.slashed, false)
+        slashAmount = c.lenient(.slashAmount, 0)
     }
 }
 

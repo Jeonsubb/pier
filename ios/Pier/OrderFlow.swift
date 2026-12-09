@@ -103,6 +103,7 @@ struct OrderFlow: View {
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(submitting)
+        .hostsTxProgress()
     }
 
     // MARK: Quantity
@@ -253,12 +254,17 @@ struct OrderFlow: View {
 
             Spacer()
 
+            if submitting, let flight = store.tx {
+                TxProgressView(flight: flight)
+                    .padding(.bottom, 10)
+                    .transition(.opacity)
+            }
             Button {
                 submit()
             } label: {
                 ZStack {
                     Text("\(Fmt.won(cost)) 청약하기").opacity(submitting ? 0 : 1)
-                    if submitting { ProgressView().tint(.white) }
+                    if submitting { Text("솔라나에 보내는 중") }
                 }
             }
             .buttonStyle(FillButtonStyle())
@@ -322,6 +328,13 @@ struct OrderFlow: View {
                     .foregroundStyle(Palette.brand)
                 }
                 .padding(.top, 16)
+            }
+            if result.ok, let seconds = store.lastTxSeconds {
+                Text("솔라나 확정까지 \(seconds)초")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.dim)
+                    .padding(.top, 6)
             }
             if result.ok {
                 Text("청약금은 마감(\(Fmt.deadline(live.offeringEnd)))까지 보관되고, 마감 후 배정 결과가 나와요.")

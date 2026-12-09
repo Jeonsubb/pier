@@ -738,6 +738,9 @@ private struct VerificationSection: View {
         }
         .accessibilityIdentifier("co2-card")
 
+        CarbonValueCard(asset: asset)
+        TrustCard(asset: asset)
+
         Card(padding: 16) {
             Text("실적이 통과하는 조건")
                 .font(Typo.heading)
@@ -788,6 +791,10 @@ private struct VerificationSection: View {
                                 .foregroundStyle(report.meterSigned ? Palette.good : Palette.dim)
                             Label("검증기관 \(min(report.attestations.count, asset.quorum))/\(asset.quorum)", systemImage: "checkmark.seal")
                                 .foregroundStyle(report.attestations.count >= asset.quorum ? Palette.good : Palette.sub)
+                            if report.slashed {
+                                Label("보증금 \(Fmt.won(report.slashAmount)) 투자자에게", systemImage: "arrow.uturn.right.circle")
+                                    .foregroundStyle(Palette.bad)
+                            }
                         }
                         .font(.system(size: 12, weight: .medium))
                         .labelStyle(CompactLabel())
@@ -798,6 +805,7 @@ private struct VerificationSection: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("report-row-\(report.index)")
                 if report.id != asset.reports.first?.id {
                     Hairline()
                 }
@@ -1141,6 +1149,7 @@ private struct InfoSection: View {
         IssuanceTimeline(asset: asset)
         DocumentsCard(asset: asset)
         SupplyCard(asset: asset)
+        ReserveCard(asset: asset)
 
         Card {
             Text("수익을 나누는 방식")
@@ -1244,10 +1253,8 @@ struct ReportSheet: View {
             ScrollView {
                 if let report = live.reports.first(where: { $0.index == reportIndex }) {
                     VStack(alignment: .leading, spacing: 18) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            StatusChip(status: report.status)
-                            StepsView(report: report)
-                        }
+                        StatusChip(status: report.status)
+                        VerificationScene(asset: live, report: report)
                         VStack(spacing: 0) {
                             InfoRow(label: "보고값", value: Fmt.metric(report.metric, unit: live.metricUnit), bold: true)
                             InfoRow(label: "기준값", value: report.reference > 0 ? Fmt.metric(report.reference, unit: live.metricUnit) : "검증 전")
@@ -1266,6 +1273,9 @@ struct ReportSheet: View {
                             }
                             InfoRow(label: "수익", value: Fmt.won(report.revenue))
                             InfoRow(label: "투자자 몫", value: report.status == ReportStatus.settled ? Fmt.won(report.investorAmount) : "정산 전")
+                            if report.slashed {
+                                InfoRow(label: "운용사 보증금 몰수", value: "\(Fmt.won(report.slashAmount)) 투자자에게", valueColor: Palette.bad)
+                            }
                             InfoRow(label: "제출", value: Fmt.clock(report.submittedAt))
                             if report.verifiedAt > 0 { InfoRow(label: "대조", value: Fmt.clock(report.verifiedAt)) }
                             if report.settledAt > 0 { InfoRow(label: "정산", value: Fmt.clock(report.settledAt)) }

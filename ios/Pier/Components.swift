@@ -327,6 +327,9 @@ enum ActivityStyle {
         case "BuyListing": return ("arrow.left.arrow.right.circle.fill", Palette.up, Palette.badSoft)
         case "RedeemAsset": return ("flag.checkered.circle.fill", Palette.brand, Palette.brandSoft)
         case "RetireUnits": return ("flame.fill", Palette.sub, Palette.sunken)
+        case "InitReserve": return ("lock.shield.fill", Palette.brand, Palette.brandSoft)
+        case "SlashReserve": return ("arrow.uturn.right.circle.fill", Palette.bad, Palette.badSoft)
+        case "ReleaseReserve": return ("lock.open.fill", Palette.sub, Palette.sunken)
         default: return ("circle.fill", Palette.dim, Palette.sunken)
         }
     }
@@ -400,10 +403,18 @@ struct NoticeBanner: View {
         HStack(spacing: 10) {
             Image(systemName: notice.isError ? "xmark.octagon.fill" : notice.isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(notice.isError ? Palette.bad : notice.isWarning ? Palette.warn : Palette.good)
-            Text(notice.text)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(notice.text)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let seconds = notice.seconds {
+                    Text("솔라나 확정 \(seconds)초")
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.dim)
+                }
+            }
             if let link = notice.link {
                 Spacer(minLength: 4)
                 Link("기록", destination: link)
@@ -416,6 +427,98 @@ struct NoticeBanner: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .padding(.horizontal, 16)
     }
+}
+
+/// Signing, sending and confirming a transaction, with a running clock while it is on its way.
+struct TxProgressView: View {
+    var flight: TxFlight
+    /// Floating above the content on glass, or sitting inside a sheet.
+    var floating = false
+
+    private var stage: Int {
+        switch flight.phase {
+        case .signing: return 0
+        case .sending: return 1
+        case .confirmed, .failed: return 2
+        }
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: flight.started, by: 1)) { context in
+            let elapsed = max(0, Int(context.date.timeIntervalSince(flight.started)))
+            HStack(spacing: 6) {
+                step(0, "서명")
+                connector(stage >= 1)
+                step(1, flight.phase == .sending ? "전송 중 \(elapsed)초" : "전송")
+                connector(stage >= 2)
+                step(2, finalLabel)
+                if flight.phase == .confirmed, let link = flight.link {
+                    Spacer(minLength: 4)
+                    Link("기록", destination: link)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.brand)
+                }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .monospacedDigit()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .frame(maxWidth: floating ? nil : .infinity, alignment: .leading)
+            .background {
+                if floating {
+                    Color.clear.glassEffect(.regular, in: .capsule)
+                } else {
+                    RoundedRectangle(cornerRadius: 14).fill(Palette.sunken)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("tx-progress")
+    }
+
+    private var finalLabel: String {
+        switch flight.phase {
+        case .confirmed: return "확정 \(flight.seconds ?? 0)초"
+        case .failed: return "거부됨"
+        default: return "확정"
+        }
+    }
+
+    private func step(_ index: Int, _ text: String) -> some View {
+        let done = index < stage || (index == 2 && flight.phase == .confirmed)
+        let current = index == stage && !done
+        let failed = index == 2 && flight.phase == .failed
+        let tint = failed ? Palette.bad : done ? Palette.good : current ? Palette.brand : Palette.dim
+        return HStack(spacing: 5) {
+            Circle()
+                .fill(done || current || failed ? tint : Palette.line)
+                .frame(width: 7, height: 7)
+            Text(text)
+                .foregroundStyle(done || current || failed ? tint : Palette.dim)
+                .contentTransition(.numericText())
+        }
+    }
+
+    private func connector(_ done: Bool) -> some View {
+        Capsule()
+            .fill(done ? Palette.good.opacity(0.6) : Palette.line)
+            .frame(width: 14, height: 2)
+    }
+}
+
+/// Puts the in-flight transaction inside a sheet, and keeps the floating copy hidden meanwhile.
+struct InlineTxProgress: ViewModifier {
+    @EnvironmentObject private var store: Store
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { store.inlineTxHosts += 1 }
+            .onDisappear { store.inlineTxHosts = max(0, store.inlineTxHosts - 1) }
+    }
+}
+
+extension View {
+    func hostsTxProgress() -> some View { modifier(InlineTxProgress()) }
 }
 
 /// Button that shows progress while its async action runs.

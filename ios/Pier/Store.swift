@@ -9,6 +9,20 @@ struct Notice: Identifiable, Equatable {
     /// The action went through, but the outcome needs attention (for example a held report).
     var isWarning = false
     var link: URL?
+    /// Seconds from sending to confirmation on chain, when the action was a transaction.
+    var seconds: Int?
+}
+
+/// A transaction on its way: signed by the account server, sent, then confirmed.
+/// The server does all three in one request, so the app shows signing briefly,
+/// then sending with a running clock, then the outcome.
+struct TxFlight: Identifiable, Equatable {
+    enum Phase { case signing, sending, confirmed, failed }
+    let id = UUID()
+    var phase: Phase
+    let started: Date
+    var seconds: Int?
+    var link: URL?
 }
 
 /// Holds what the account server reports and sends the user's requests to it.
@@ -22,6 +36,12 @@ final class Store: ObservableObject {
     @Published var notice: Notice?
     @Published var connectionError: String?
     @Published var isBusy = false
+    /// The transaction in flight, if any.
+    @Published var tx: TxFlight?
+    /// Sheets that show the transaction progress themselves; the floating one stays hidden meanwhile.
+    @Published var inlineTxHosts = 0
+    /// How long the last transaction took to confirm.
+    @Published var lastTxSeconds: Int?
     /// Product picked in the demo console, kept while moving between screens.
     @Published var consoleAssetId: Int?
     private var lastTick = 0
@@ -117,6 +137,14 @@ final class Store: ObservableObject {
         }
         isBusy = true
         defer { isBusy = false }
+        let flight = TxFlight(phase: .signing, started: Date())
+        withAnimation(.snappy) { tx = flight }
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            if tx?.id == flight.id, tx?.phase == .signing {
+                withAnimation(.snappy) { tx?.phase = .sending }
+            }
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 60
@@ -127,10 +155,27 @@ final class Store: ObservableObject {
         do {
             let (data, _) = try await URLSession.shared.data(for: request)
             let result = try JSONDecoder().decode(ActionResult.self, from: data)
+            finish(flight, ok: result.ok, link: result.explorer.flatMap(URL.init(string:)))
             await refresh()
             return result
         } catch {
+            finish(flight, ok: false, link: nil)
             return ActionResult(ok: false, error: "계정 서버에 연결하지 못했습니다.")
+        }
+    }
+
+    private func finish(_ flight: TxFlight, ok: Bool, link: URL?) {
+        let seconds = max(1, Int(Date().timeIntervalSince(flight.started).rounded()))
+        lastTxSeconds = ok ? seconds : nil
+        guard tx?.id == flight.id else { return }
+        withAnimation(.snappy) {
+            tx?.phase = ok ? .confirmed : .failed
+            tx?.seconds = seconds
+            tx?.link = link
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if tx?.id == flight.id { withAnimation(.easeOut(duration: 0.25)) { tx = nil } }
         }
     }
 
@@ -140,15 +185,16 @@ final class Store: ObservableObject {
         let result = await request(path, body)
         if result.ok {
             show(result.text ?? "처리했습니다", isError: false, isWarning: result.warn ?? false,
-                 link: result.explorer.flatMap(URL.init(string:)))
+                 link: result.explorer.flatMap(URL.init(string:)),
+                 seconds: result.signature == nil ? nil : lastTxSeconds)
         } else {
             show(result.error ?? "처리하지 못했습니다", isError: true)
         }
         return result.ok
     }
 
-    func show(_ text: String, isError: Bool, isWarning: Bool = false, link: URL? = nil) {
-        let next = Notice(text: text, isError: isError, isWarning: isWarning, link: link)
+    func show(_ text: String, isError: Bool, isWarning: Bool = false, link: URL? = nil, seconds: Int? = nil) {
+        let next = Notice(text: text, isError: isError, isWarning: isWarning, link: link, seconds: seconds)
         withAnimation(.spring(duration: 0.35)) { notice = next }
         Task {
             try? await Task.sleep(for: .seconds(isError || isWarning ? 5 : 3.5))

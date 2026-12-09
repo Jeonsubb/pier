@@ -47,6 +47,14 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .top) {
+            if let flight = store.tx, store.inlineTxHosts == 0, store.notice == nil,
+               flight.phase == .signing || flight.phase == .sending {
+                TxProgressView(flight: flight, floating: true)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .top) {
             if let notice = store.notice {
                 NoticeBanner(notice: notice)
                     .padding(.top, 6)
