@@ -1288,6 +1288,125 @@
       ]
     },
     {
+      "name": "init_reserve",
+      "docs": [
+        "The issuer opens a performance reserve for the asset. From then on",
+        "`bps` of the operator's cut is withheld at every settlement."
+      ],
+      "discriminator": [
+        138,
+        245,
+        71,
+        225,
+        153,
+        4,
+        3,
+        43
+      ],
+      "accounts": [
+        {
+          "name": "issuer",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "asset"
+          ]
+        },
+        {
+          "name": "asset",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "reserve",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  115,
+                  101,
+                  114,
+                  118,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "payout_mint"
+        },
+        {
+          "name": "reserve_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  115,
+                  101,
+                  114,
+                  118,
+                  101,
+                  95,
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "payout_token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "bps",
+          "type": "u16"
+        }
+      ]
+    },
+    {
       "name": "list_units",
       "docs": [
         "A holder offers units for sale at a fixed price per unit. The units stay",
@@ -1497,6 +1616,95 @@
           "type": "u64"
         }
       ]
+    },
+    {
+      "name": "release_reserve",
+      "docs": [
+        "After redemption the issuer takes back what is left in the reserve."
+      ],
+      "discriminator": [
+        170,
+        102,
+        52,
+        144,
+        33,
+        176,
+        41,
+        60
+      ],
+      "accounts": [
+        {
+          "name": "issuer",
+          "signer": true,
+          "relations": [
+            "asset"
+          ]
+        },
+        {
+          "name": "asset",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          },
+          "relations": [
+            "reserve"
+          ]
+        },
+        {
+          "name": "reserve",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  115,
+                  101,
+                  114,
+                  118,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "reserve_vault",
+          "writable": true
+        },
+        {
+          "name": "payout_mint"
+        },
+        {
+          "name": "issuer_payout",
+          "writable": true
+        },
+        {
+          "name": "payout_token_program"
+        }
+      ],
+      "args": []
     },
     {
       "name": "resolve_report",
@@ -2017,7 +2225,9 @@
         "the named parties, and the investors' share is credited to all units.",
         "",
         "Remaining accounts: one payout token account per split, in order, each",
-        "owned by that split's recipient."
+        "owned by that split's recipient. If the asset has a performance reserve,",
+        "the reserve and its vault follow, and part of the operator's cut is",
+        "withheld into it."
       ],
       "discriminator": [
         175,
@@ -2335,6 +2545,159 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "slash_reserve",
+      "docs": [
+        "Anyone may charge a caught over-claim to the reserve: a rejected",
+        "report, or one that was over tolerance and had to be corrected. The",
+        "penalty is about the over-claimed amount, capped by the reserve, and is",
+        "credited to all outstanding units. Once per report."
+      ],
+      "discriminator": [
+        103,
+        83,
+        131,
+        197,
+        162,
+        131,
+        177,
+        32
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "asset",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  115,
+                  115,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset.id",
+                "account": "Asset"
+              }
+            ]
+          },
+          "relations": [
+            "report",
+            "reserve"
+          ]
+        },
+        {
+          "name": "report",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  112,
+                  111,
+                  114,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "arg",
+                "path": "index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "reserve",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  115,
+                  101,
+                  114,
+                  118,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              }
+            ]
+          }
+        },
+        {
+          "name": "reserve_vault",
+          "writable": true
+        },
+        {
+          "name": "payout_vault",
+          "writable": true
+        },
+        {
+          "name": "payout_mint"
+        },
+        {
+          "name": "slash_record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  108,
+                  97,
+                  115,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "asset"
+              },
+              {
+                "kind": "arg",
+                "path": "index"
+              }
+            ]
+          }
+        },
+        {
+          "name": "payout_token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u64"
+        }
+      ]
     },
     {
       "name": "submit_report",
@@ -3111,6 +3474,32 @@
       ]
     },
     {
+      "name": "Reserve",
+      "discriminator": [
+        43,
+        242,
+        204,
+        202,
+        26,
+        247,
+        59,
+        127
+      ]
+    },
+    {
+      "name": "SlashRecord",
+      "discriminator": [
+        107,
+        134,
+        175,
+        65,
+        150,
+        130,
+        94,
+        68
+      ]
+    },
+    {
       "name": "Subscription",
       "discriminator": [
         64,
@@ -3318,6 +3707,58 @@
         248,
         79,
         215
+      ]
+    },
+    {
+      "name": "ReserveInitialized",
+      "discriminator": [
+        22,
+        27,
+        136,
+        173,
+        244,
+        120,
+        20,
+        49
+      ]
+    },
+    {
+      "name": "ReserveReleased",
+      "discriminator": [
+        155,
+        224,
+        78,
+        183,
+        56,
+        98,
+        13,
+        147
+      ]
+    },
+    {
+      "name": "ReserveSlashed",
+      "discriminator": [
+        251,
+        32,
+        186,
+        0,
+        58,
+        122,
+        205,
+        59
+      ]
+    },
+    {
+      "name": "ReserveWithheld",
+      "discriminator": [
+        125,
+        104,
+        74,
+        218,
+        189,
+        104,
+        208,
+        189
       ]
     },
     {
@@ -3577,6 +4018,21 @@
       "code": 6032,
       "name": "NothingToRetire",
       "msg": "No units to retire"
+    },
+    {
+      "code": 6033,
+      "name": "ReserveMismatch",
+      "msg": "The reserve accounts do not match the asset"
+    },
+    {
+      "code": 6034,
+      "name": "NotSlashable",
+      "msg": "This report was not caught over-claiming"
+    },
+    {
+      "code": 6035,
+      "name": "NothingToSlash",
+      "msg": "Nothing to take from the reserve"
     }
   ],
   "types": [
@@ -4670,6 +5126,142 @@
       }
     },
     {
+      "name": "Reserve",
+      "docs": [
+        "The operator's performance reserve. A share of the operator's cut is",
+        "withheld at every settlement; when a report is caught over-claiming, part of",
+        "the reserve goes to the unit holders."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "bps",
+            "docs": [
+              "Share of the operator split withheld at each settlement, in basis points."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "balance",
+            "type": "u64"
+          },
+          {
+            "name": "withheld_total",
+            "type": "u64"
+          },
+          {
+            "name": "slashed_total",
+            "type": "u64"
+          },
+          {
+            "name": "released_total",
+            "type": "u64"
+          },
+          {
+            "name": "slash_count",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ReserveInitialized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "bps",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ReserveReleased",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ReserveSlashed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "index",
+            "type": "u64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "balance",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ReserveWithheld",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "index",
+            "type": "u64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "balance",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "RestrictionSet",
       "type": {
         "kind": "struct",
@@ -4694,6 +5286,41 @@
                 32
               ]
             }
+          }
+        ]
+      }
+    },
+    {
+      "name": "SlashRecord",
+      "docs": [
+        "Marks a report whose over-claim was already charged to the reserve."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "asset",
+            "type": "pubkey"
+          },
+          {
+            "name": "index",
+            "type": "u64"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "deviation_bps",
+            "type": "u32"
+          },
+          {
+            "name": "at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }

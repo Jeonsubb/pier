@@ -36,6 +36,9 @@ const messages: Record<string, string> = {
   ConstraintDuplicateMutableAccount: "자기 매도 주문은 살 수 없습니다.",
   NotMatured: "아직 만기가 되지 않았습니다.",
   NothingToRetire: "소각할 수익권이 없습니다.",
+  ReserveMismatch: "운용사 보증금 계정이 이 상품과 맞지 않습니다.",
+  NotSlashable: "과다 보고로 걸린 실적이 아니라 보증금을 청구할 수 없습니다.",
+  NothingToSlash: "운용사 보증금이 비어 있어 청구할 금액이 없습니다.",
 };
 
 export function explain(err: any): string {

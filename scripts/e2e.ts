@@ -51,6 +51,7 @@ async function expectFailure(label: string, run: () => Promise<unknown>, contain
   } catch (err: any) {
     const message = `${err?.error?.errorCode?.code ?? ""} ${err?.message ?? err} ${(err?.logs ?? []).join(" ")}`;
     if (contains) assert.ok(message.includes(contains), `${label}: expected "${contains}" in: ${message}`);
+    if (process.env.SHOW_ERRORS) console.log("     ", message.slice(0, 300));
     ok(`${label} is refused${contains ? ` (${contains})` : ""}`);
     return;
   }
@@ -467,6 +468,59 @@ async function main() {
   await as(registrar).attestSupply(asset);
   ok("issuer takes exactly the money for issued units; supply still matches after transfers");
 
+  console.log("operator performance reserve");
+  // On the small asset (Alice holds all 50 issued units): half of the operator's
+  // 20% cut is withheld at each settlement; caught over-claims go to holders.
+  await expectFailure("a reserve opened by someone other than the issuer", () => as(carol).initReserve(small, 5_000), "Unauthorized");
+  await as(issuer).initReserve(small, 5_000);
+  const rday = 86_400;
+  const rbase = (await chainNow()) - 20 * rday;
+  const submitOn = (i: number, metric: number, revenue: number, tag: string) =>
+    as(reporter).submitReport(small, { periodStart: rbase + i * rday, periodEnd: rbase + (i + 1) * rday, metric, revenue, dataHash: sha256(tag), dataUri: "" }, meter);
+  const attest = async (index: number, reference: number) => {
+    await as(verifier).verifyReport(small, index, reference, sha256("ra" + index), "");
+    await as(verifier2).verifyReport(small, index, reference, sha256("rb" + index), "");
+  };
+  const operatorWon = await balance(payoutMint, operator.publicKey);
+  await submitOn(0, 1_000, 1_000_000, "A");
+  await attest(0, 1_000);
+  await as(issuer).settleReport(small, 0);
+  assert.equal((await balance(payoutMint, operator.publicKey)) - operatorWon, 100_000n);
+  let reserve = await as(issuer).fetchReserve(small);
+  assert.equal(reserve.balance.toString(), "100000");
+  assert.equal(await as(alice).claimable(small, alice.publicKey), 800_000n);
+  ok("settlement withholds half of the operator's cut into the reserve; holders get their full share");
+
+  await expectFailure("charging a clean report to the reserve", () => as(mallory).slashReserve(small, 0), "NotSlashable");
+  // B: inflated by half, rejected by two verifiers.
+  await submitOn(1, 1_500, 1_500_000, "B");
+  await attest(1, 1_000);
+  await as(verifier).resolveReport(small, 1, false, 0, 0, sha256("reject B"), [verifier2]);
+  await as(mallory).slashReserve(small, 1);
+  reserve = await as(issuer).fetchReserve(small);
+  assert.equal(reserve.balance.toString(), "0");
+  assert.equal(reserve.slashedTotal.toString(), "100000");
+  assert.equal(await as(alice).claimable(small, alice.publicKey), 900_000n);
+  ok("a rejected over-claim moves the reserve to the holders, capped by what the reserve holds");
+  await expectFailure("charging the same report twice", () => as(mallory).slashReserve(small, 1));
+
+  // C: the same period, inflated again, corrected by two verifiers, settled, then charged.
+  await submitOn(1, 1_500, 1_500_000, "C");
+  await attest(2, 1_000);
+  await as(verifier).resolveReport(small, 2, true, 1_000, 1_000_000, sha256("correct C"), [verifier2]);
+  await as(issuer).settleReport(small, 2);
+  await as(mallory).slashReserve(small, 2);
+  assert.equal(await as(alice).claimable(small, alice.publicKey), 1_800_000n);
+  reserve = await as(issuer).fetchReserve(small);
+  assert.equal(reserve.slashedTotal.toString(), "200000");
+  ok("a corrected over-claim is charged too: the operator pays for the over-tolerance report");
+
+  await submitOn(2, 1_000, 1_000_000, "D");
+  await attest(3, 1_010);
+  await as(issuer).settleReport(small, 3);
+  assert.equal(await as(alice).claimable(small, alice.publicKey), 2_600_000n);
+  await expectFailure("releasing the reserve before redemption", () => as(issuer).releaseReserve(small), "WrongAssetStatus");
+
   console.log("trading between holders");
   // Carol (900) lists 300 at 12,000. Erin buys; payment and units move together.
   await as(carol).listUnits(asset, 300, 12_000);
@@ -512,6 +566,15 @@ async function main() {
   await as(carol).claim(asset);
   assert.equal((await balance(payoutMint, carol.publicKey)) - carolBefore, 3_500_000n);
   ok("at maturity the final amount is credited pro rata, units are burned, and what was earned stays claimable");
+
+  await as(issuer).redeemAsset(small, 0);
+  const issuerBeforeRelease = await balance(payoutMint, issuer.publicKey);
+  await as(issuer).releaseReserve(small);
+  assert.equal((await balance(payoutMint, issuer.publicKey)) - issuerBeforeRelease, 100_000n);
+  reserve = await as(issuer).fetchReserve(small);
+  assert.equal(reserve.balance.toString(), "0");
+  assert.equal(reserve.releasedTotal.toString(), "100000");
+  ok("after redemption the issuer takes back what is left in the reserve");
 
   console.log(`\nall ${passed} checks passed`);
 }

@@ -148,6 +148,11 @@ export const pda = {
       [text("subscription"), asset.toBuffer(), wallet.toBuffer()],
       PROGRAM_ID,
     )[0],
+  reserve: (asset: PublicKey) => PublicKey.findProgramAddressSync([text("reserve"), asset.toBuffer()], PROGRAM_ID)[0],
+  reserveVault: (asset: PublicKey) =>
+    PublicKey.findProgramAddressSync([text("reserve_vault"), asset.toBuffer()], PROGRAM_ID)[0],
+  slash: (asset: PublicKey, index: bigint | number) =>
+    PublicKey.findProgramAddressSync([text("slash"), asset.toBuffer(), le8(index)], PROGRAM_ID)[0],
   listing: (asset: PublicKey, seller: PublicKey) =>
     PublicKey.findProgramAddressSync([text("listing"), asset.toBuffer(), seller.toBuffer()], PROGRAM_ID)[0],
   report: (asset: PublicKey, index: bigint | number) =>
@@ -539,6 +544,70 @@ export class PierClient {
       .rpc();
   }
 
+  // ----- operator performance reserve -----
+
+  /** Issuer: opens the reserve; `bps` of the operator's cut is withheld at each settlement. */
+  async initReserve(asset: PublicKey, bps: number): Promise<string> {
+    const a = await this.accounts.asset.fetch(asset);
+    return this.program.methods
+      .initReserve(bps)
+      .accountsPartial({
+        issuer: this.wallet,
+        asset,
+        reserve: pda.reserve(asset),
+        payoutMint: a.payoutMint,
+        reserveVault: pda.reserveVault(asset),
+        payoutTokenProgram: await this.tokenProgramOf(a.payoutMint),
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+  }
+
+  /** Anyone: charges a caught over-claim to the reserve, crediting the unit holders. */
+  async slashReserve(asset: PublicKey, index: bigint | number): Promise<string> {
+    const a = await this.accounts.asset.fetch(asset);
+    return this.program.methods
+      .slashReserve(u64(index))
+      .accountsPartial({
+        caller: this.wallet,
+        asset,
+        report: pda.report(asset, index),
+        reserve: pda.reserve(asset),
+        reserveVault: pda.reserveVault(asset),
+        payoutVault: a.payoutVault,
+        payoutMint: a.payoutMint,
+        slashRecord: pda.slash(asset, index),
+        payoutTokenProgram: await this.tokenProgramOf(a.payoutMint),
+        systemProgram: SystemProgram.programId,
+      })
+      .rpc();
+  }
+
+  /** Issuer: after redemption, takes back what is left in the reserve. */
+  async releaseReserve(asset: PublicKey): Promise<string> {
+    const a = await this.accounts.asset.fetch(asset);
+    return this.program.methods
+      .releaseReserve()
+      .accountsPartial({
+        issuer: this.wallet,
+        asset,
+        reserve: pda.reserve(asset),
+        reserveVault: pda.reserveVault(asset),
+        payoutMint: a.payoutMint,
+        issuerPayout: await this.payoutAccount(a.payoutMint, this.wallet),
+        payoutTokenProgram: await this.tokenProgramOf(a.payoutMint),
+      })
+      .rpc();
+  }
+
+  fetchReserve(asset: PublicKey) {
+    return this.accounts.reserve.fetchNullable(pda.reserve(asset));
+  }
+
+  async fetchSlashes(asset: PublicKey): Promise<{ publicKey: PublicKey; account: any }[]> {
+    return this.accounts.slashRecord.all([{ memcmp: { offset: 8, bytes: asset.toBase58() } }]);
+  }
+
   // ----- trading between approved holders -----
 
   listUnits(asset: PublicKey, units: bigint | number, price: bigint | number): Promise<string> {
@@ -638,6 +707,14 @@ export class PierClient {
         isWritable: true,
       })),
     );
+    // With a performance reserve, part of the operator's cut goes into it.
+    const reserve = await this.fetchReserve(asset);
+    if (reserve) {
+      splitAccounts.push(
+        { pubkey: pda.reserve(asset), isSigner: false, isWritable: true },
+        { pubkey: reserve.vault, isSigner: false, isWritable: true },
+      );
+    }
     return this.program.methods
       .settleReport()
       .accountsPartial({

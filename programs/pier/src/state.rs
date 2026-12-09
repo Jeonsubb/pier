@@ -19,6 +19,9 @@ pub const SEED_POSITION: &[u8] = b"position";
 pub const SEED_REPORT: &[u8] = b"report";
 pub const SEED_SUBSCRIPTION: &[u8] = b"subscription";
 pub const SEED_LISTING: &[u8] = b"listing";
+pub const SEED_RESERVE: &[u8] = b"reserve";
+pub const SEED_RESERVE_VAULT: &[u8] = b"reserve_vault";
+pub const SEED_SLASH: &[u8] = b"slash";
 
 /// Issuance lifecycle, following the token securities process:
 /// documents filed, issuance reviewed by the registrar, subscriptions taken
@@ -223,6 +226,37 @@ pub struct Position {
 pub struct Attestation {
     pub verifier: Pubkey,
     pub reference: u64,
+}
+
+/// The operator's performance reserve. A share of the operator's cut is
+/// withheld at every settlement; when a report is caught over-claiming, part of
+/// the reserve goes to the unit holders.
+#[account]
+#[derive(InitSpace)]
+pub struct Reserve {
+    pub asset: Pubkey,
+    pub vault: Pubkey,
+    /// Share of the operator split withheld at each settlement, in basis points.
+    pub bps: u16,
+    pub balance: u64,
+    pub withheld_total: u64,
+    pub slashed_total: u64,
+    pub released_total: u64,
+    pub slash_count: u32,
+    pub bump: u8,
+    pub vault_bump: u8,
+}
+
+/// Marks a report whose over-claim was already charged to the reserve.
+#[account]
+#[derive(InitSpace)]
+pub struct SlashRecord {
+    pub asset: Pubkey,
+    pub index: u64,
+    pub amount: u64,
+    pub deviation_bps: u32,
+    pub at: i64,
+    pub bump: u8,
 }
 
 /// A holder's offer to sell units at a fixed price per unit.

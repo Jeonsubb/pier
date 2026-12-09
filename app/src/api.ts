@@ -34,6 +34,7 @@ import {
 } from "./data";
 import { explain } from "./errors";
 import { templates } from "./templates";
+import { period } from "./format";
 
 const num = (v: any) => Number(v?.toString?.() ?? v ?? 0);
 
@@ -82,7 +83,10 @@ export async function ensureFees(name: string) {
 export function signersOf(name: string, body: any): string[] {
   if (name === "faucet") return ["admin"];
   if (name === "process/submit") return ["reporter"];
-  if (name === "process/verify" || name === "process/resolve") return ["verifier", "verifier2"];
+  if (name === "process/verify") return ["verifier", "verifier2"];
+  if (name === "process/resolve") return ["verifier", "verifier2", "admin"];
+  if (name === "process/slash") return ["admin"];
+  if (name === "process/init-reserve" || name === "process/release-reserve") return ["issuer"];
   if (name === "process/redeem") return ["issuer", "admin"];
   if (name === "process/retire") return ["admin"];
   if (name === "process/settle") return ["issuer", "admin"];
@@ -124,9 +128,68 @@ export async function perform(name: string, body: any): Promise<ActionResponse> 
   }
 }
 
+// ----- carbon reference prices (reference only, never paid out) -----
+// SK증권 Global Carbon Market Daily, 2026-11-30: EUA 84.6 EUR/t = 123,476 KRW/t;
+// KOC (Korean offset credits from external reduction projects) 29,400 KRW/t.
+const carbonPrices = {
+  ship: {
+    krwPerT: 123_476,
+    label: "EU 배출권(EUA) 84.6유로/톤",
+    source: "SK증권 Global Carbon Market Daily (2026.11.30), EUA 84.6유로/톤 = 123,476원/톤",
+  },
+  solar: {
+    krwPerT: 29_400,
+    label: "국내 외부사업 감축실적(KOC) 29,400원/톤",
+    source: "SK증권 Global Carbon Market Daily (2026.11.30), KOC 29,400원/톤",
+  },
+};
+
+function carbonJson(a: AssetView) {
+  const tonnes = a.totalCo2G / 1_000_000;
+  const p = a.assetType === 1 ? carbonPrices.ship : carbonPrices.solar;
+  return {
+    tonnes: Math.round(tonnes * 100) / 100,
+    refPriceKrwPerT: p.krwPerT,
+    refPriceLabel: p.label,
+    source: p.source,
+    valueKrw: Math.round(tonnes * p.krwPerT),
+    note: "참고 가치이며 배당으로 지급되지 않습니다",
+  };
+}
+
+type SlashJson = { index: number; period: string; amount: number; deviationBps: number; at: number };
+type ReserveJson = {
+  bps: number;
+  balance: number;
+  withheldTotal: number;
+  slashedTotal: number;
+  releasedTotal: number;
+  slashes: SlashJson[];
+} | null;
+
+/** How the asset's reported figures held up against verification. */
+function trustJson(a: AssetView, reserve: ReserveJson) {
+  const decided = a.reports.filter((r) => r.verifiedAt > 0);
+  const flagged = decided.filter((r) => r.deviationBps > a.toleranceBps).length;
+  const rejected = a.reports.filter((r) => r.status === ReportStatus.Rejected).length;
+  const clean = decided.length - flagged;
+  const avg = decided.length ? Math.round(decided.reduce((t, r) => t + Math.min(r.deviationBps, 10_000), 0) / decided.length) : 0;
+  return {
+    reports: a.reports.length,
+    decided: decided.length,
+    settled: a.reports.filter((r) => r.status === ReportStatus.Settled).length,
+    flagged,
+    rejected,
+    passRate: decided.length ? Math.round((clean / decided.length) * 1000) / 1000 : null,
+    avgDeviationBps: avg,
+    slashedTotal: reserve?.slashedTotal ?? 0,
+  };
+}
+
 type ListingJson = { seller: string; sellerLabel: string; units: number; price: number; updatedAt: number };
 
-function assetJson(a: AssetView, supply: number | null, listings: ListingJson[] = []) {
+function assetJson(a: AssetView, supply: number | null, listings: ListingJson[] = [], reserve: ReserveJson = null) {
+  const slashByIndex = new Map((reserve?.slashes ?? []).map((s) => [s.index, s]));
   const raw = a.raw;
   return {
     id: a.id,
@@ -184,11 +247,17 @@ function assetJson(a: AssetView, supply: number | null, listings: ListingJson[] 
     unitsRetired: a.unitsRetired,
     /** Open sell orders from holders, cheapest first. */
     listings,
+    /** Operator performance reserve, or null when the asset has none. */
+    reserve,
+    trust: trustJson(a, reserve),
+    carbon: carbonJson(a),
     unitMint: raw.unitMint.toBase58(),
     docHash: hexOf(raw.docHash),
     explorer: explorerUrl("address", a.key.toBase58()),
     reports: a.reports.map((r) => ({
       index: r.index,
+      slashed: slashByIndex.has(r.index),
+      slashAmount: slashByIndex.get(r.index)?.amount ?? 0,
       address: r.key.toBase58(),
       start: r.start,
       end: r.end,
@@ -242,6 +311,34 @@ export function invalidateActivity() {
   if (activityCache) activityCache.at = 0;
 }
 
+/** Track record per issuer, across all of its assets. */
+function issuerSummary(assets: AssetView[], reserves: ReserveJson[], issuerNames: Map<string, string>) {
+  const byName = new Map<string, { name: string; assets: number; reports: number; decided: number; clean: number; flagged: number; rejected: number; slashedTotal: number }>();
+  assets.forEach((a, i) => {
+    const key = (a.raw.issuer as PublicKey).toBase58();
+    const name = issuerNames.get(key) || nameOfWallet(a.raw.issuer);
+    const t = trustJson(a, reserves[i]);
+    const row = byName.get(name) ?? { name, assets: 0, reports: 0, decided: 0, clean: 0, flagged: 0, rejected: 0, slashedTotal: 0 };
+    row.assets += 1;
+    row.reports += t.reports;
+    row.decided += t.decided;
+    row.clean += t.decided - t.flagged;
+    row.flagged += t.flagged;
+    row.rejected += t.rejected;
+    row.slashedTotal += t.slashedTotal;
+    byName.set(name, row);
+  });
+  return [...byName.values()].map((r) => ({
+    name: r.name,
+    assets: r.assets,
+    reports: r.reports,
+    passRate: r.decided ? Math.round((r.clean / r.decided) * 1000) / 1000 : null,
+    flagged: r.flagged,
+    rejected: r.rejected,
+    slashedTotal: r.slashedTotal,
+  }));
+}
+
 export async function getState(accountId: string) {
   const account = accounts.find((a) => a.id === accountId) ?? accounts[0];
   const assets = await loadAssets();
@@ -271,6 +368,48 @@ export async function getState(accountId: string) {
   } catch {
     /* shown as unknown */
   }
+  // Registered issuer names, one request.
+  const issuerKeys = [...new Set(assets.map((x) => (x.raw.issuer as PublicKey).toBase58()))];
+  const issuerRecords: any[] = issuerKeys.length
+    ? await (reader.program.account as any).issuerRecord.fetchMultiple(issuerKeys.map((k) => pda.issuer(new PublicKey(k))))
+    : [];
+  const issuerNames = new Map(issuerKeys.map((k, i) => [k, issuerRecords[i]?.name ?? ""]));
+  // Reserves of every asset in one request, slash records of all assets in another.
+  const reserveAccounts: any[] = assets.length
+    ? await (reader.program.account as any).reserve.fetchMultiple(assets.map((x) => pda.reserve(x.key)))
+    : [];
+  let slashAccounts: { account: any }[] = [];
+  try {
+    slashAccounts = await (reader.program.account as any).slashRecord.all();
+  } catch {
+    slashAccounts = [];
+  }
+  const reserves: ReserveJson[] = assets.map((asset, i) => {
+    const r = reserveAccounts[i];
+    if (!r) return null;
+    const slashes = slashAccounts
+      .filter((s) => s.account.asset.equals(asset.key))
+      .map((s) => {
+        const index = num(s.account.index);
+        const report = asset.reports.find((x) => x.index === index);
+        return {
+          index,
+          period: report ? period(report.start, report.end) : `#${index}`,
+          amount: num(s.account.amount),
+          deviationBps: s.account.deviationBps,
+          at: num(s.account.at),
+        };
+      })
+      .sort((x, y) => y.at - x.at);
+    return {
+      bps: r.bps,
+      balance: num(r.balance),
+      withheldTotal: num(r.withheldTotal),
+      slashedTotal: num(r.slashedTotal),
+      releasedTotal: num(r.releasedTotal),
+      slashes,
+    };
+  });
   const listingsByAsset = await Promise.all(
     assets.map(async (asset) => {
       if (asset.status !== AssetStatus.Issued) return [];
@@ -342,7 +481,8 @@ export async function getState(accountId: string) {
         claimed: h.claimed,
       })),
     },
-    assets: assets.map((a, i) => assetJson(a, supplies[i], listingsByAsset[i])),
+    assets: assets.map((a, i) => assetJson(a, supplies[i], listingsByAsset[i], reserves[i])),
+    issuers: issuerSummary(assets, reserves, issuerNames),
     now: await chainNow(),
     holders,
     activity: activity.map((a) => ({
@@ -378,7 +518,28 @@ const known = (id: string) => {
   return id;
 };
 
-export const actions: Record<string, (body: any) => Promise<Result>> = {
+export /**
+ * Charges a caught over-claim to the reserve. Returns null when the asset has
+ * no reserve or nothing could be taken, unless `strict`, in which case the
+ * program's refusal is passed on.
+ */
+async function trySlash(asset: AssetView, index: number, strict = false): Promise<{ signature: string; amount: number } | null> {
+  const reserve = await reader.fetchReserve(asset.key);
+  if (!reserve) {
+    if (strict) throw new Error("이 상품에는 운용사 보증금이 없습니다.");
+    return null;
+  }
+  try {
+    const signature = await clientFor("admin").slashReserve(asset.key, index);
+    const record = await (reader.program.account as any).slashRecord.fetchNullable(pda.slash(asset.key, index));
+    return { signature, amount: num(record?.amount) };
+  } catch (err) {
+    if (strict) throw err;
+    return null;
+  }
+}
+
+const actions: Record<string, (body: any) => Promise<Result>> = {
   // ----- investor -----
   subscribe: async ({ account, assetId, units: n }) => {
     const asset = await assetById(assetId);
@@ -488,8 +649,32 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
   },
   "process/resolve": async ({ assetId, index, approve }) => {
     const asset = await assetById(assetId);
-    const signature = await resolveReport(asset, reportOf(asset, index), Boolean(approve));
-    return { text: approve ? "기준값으로 고쳐 승인했습니다" : "실적을 반려했습니다", signature };
+    let signature = await resolveReport(asset, reportOf(asset, index), Boolean(approve));
+    let text = approve ? "기준값으로 고쳐 승인했습니다" : "실적을 반려했습니다";
+    // A caught over-claim is charged to the operator's reserve right away.
+    const slash = await trySlash(asset, Number(index));
+    if (slash) {
+      signature = slash.signature;
+      text += `. 운용사 보증금에서 ${won(slash.amount)}을 투자자에게 넘겼습니다`;
+    }
+    return { text, signature };
+  },
+  "process/init-reserve": async ({ assetId, bps }) => {
+    const asset = await assetById(assetId);
+    const share = Math.max(0, Math.min(10_000, Number(bps ?? 5_000)));
+    const signature = await clientFor("issuer").initReserve(asset.key, share);
+    return { text: `운용사 보증금을 열었습니다. 정산 때마다 운용사 몫의 ${share / 100}%를 적립합니다`, signature };
+  },
+  "process/slash": async ({ assetId, index }) => {
+    const asset = await assetById(assetId);
+    const slash = await trySlash(asset, Number(index), true);
+    return { text: `운용사 보증금에서 ${won(slash!.amount)}을 투자자에게 넘겼습니다`, signature: slash!.signature };
+  },
+  "process/release-reserve": async ({ assetId }) => {
+    const asset = await assetById(assetId);
+    const before = await reader.fetchReserve(asset.key);
+    const signature = await clientFor("issuer").releaseReserve(asset.key);
+    return { text: `남은 운용사 보증금 ${won(num(before?.balance))}을 운용사에 돌려줬습니다`, signature };
   },
   "process/settle": async ({ assetId, index }) => {
     const asset = await assetById(assetId);
@@ -602,6 +787,12 @@ export const actions: Record<string, (body: any) => Promise<Result>> = {
       },
       payoutMint,
     );
+    // Every new asset gets a performance reserve: half of the operator's cut.
+    try {
+      await clientFor("issuer").initReserve(result.asset, 5_000);
+    } catch {
+      /* the asset is registered either way */
+    }
     return { text: "서류를 등록했습니다. 전자등록기관의 발행 심사를 기다립니다", signature: result.signature };
   },
 };

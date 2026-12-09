@@ -1042,7 +1042,9 @@ pub mod pier {
     /// the named parties, and the investors' share is credited to all units.
     ///
     /// Remaining accounts: one payout token account per split, in order, each
-    /// owned by that split's recipient.
+    /// owned by that split's recipient. If the asset has a performance reserve,
+    /// the reserve and its vault follow, and part of the operator's cut is
+    /// withheld into it.
     pub fn settle_report<'info>(ctx: Context<'info, SettleReport<'info>>) -> Result<()> {
         let asset = &ctx.accounts.asset;
         let report = &ctx.accounts.report;
@@ -1051,17 +1053,44 @@ pub mod pier {
             PierError::WrongReportStatus
         );
         require!(asset.units_sold > 0, PierError::NoUnitsOutstanding);
+        let split_count = asset.splits.len();
+        let with_reserve = ctx.remaining_accounts.len() == split_count + 2;
         require!(
-            ctx.remaining_accounts.len() == asset.splits.len(),
+            ctx.remaining_accounts.len() == split_count || with_reserve,
             PierError::SplitAccountsMismatch
         );
+        let asset_key = asset.key();
+
+        // The reserve, when present, must belong to this asset.
+        let mut reserve_state: Option<Reserve> = None;
+        if with_reserve {
+            let info = &ctx.remaining_accounts[split_count];
+            require_keys_eq!(*info.owner, crate::ID, PierError::ReserveMismatch);
+            let data = info.try_borrow_data()?;
+            let reserve = Reserve::try_deserialize(&mut &data[..])?;
+            require_keys_eq!(reserve.asset, asset_key, PierError::ReserveMismatch);
+            require_keys_eq!(
+                reserve.vault,
+                ctx.remaining_accounts[split_count + 1].key(),
+                PierError::ReserveMismatch
+            );
+            reserve_state = Some(reserve);
+        }
+        // The operator split: role 0, otherwise the first one.
+        let operator_index = asset.splits.iter().position(|s| s.role == 0).unwrap_or(0);
 
         let revenue = report.revenue;
         let decimals = ctx.accounts.payout_mint.decimals;
         let payout_program_id = ctx.accounts.payout_token_program.key();
         let mut paid_to_parties: u64 = 0;
+        let mut withheld: u64 = 0;
 
-        for (split, account_info) in asset.splits.iter().zip(ctx.remaining_accounts.iter()) {
+        for (i, (split, account_info)) in asset
+            .splits
+            .iter()
+            .zip(ctx.remaining_accounts.iter().take(split_count))
+            .enumerate()
+        {
             let token_account = InterfaceAccount::<TokenAccount>::try_from(account_info)?;
             require_keys_eq!(token_account.owner, split.recipient, PierError::SplitAccountsMismatch);
             require_keys_eq!(token_account.mint, asset.payout_mint, PierError::SplitAccountsMismatch);
@@ -1070,7 +1099,18 @@ pub mod pier {
                 .ok_or(PierError::MathOverflow)?
                 / BPS_DENOMINATOR as u128;
             let amount = u64::try_from(amount).map_err(|_| PierError::MathOverflow)?;
-            if amount > 0 {
+            let keep = match (&reserve_state, i == operator_index) {
+                (Some(reserve), true) => {
+                    let k = (amount as u128)
+                        .checked_mul(reserve.bps as u128)
+                        .ok_or(PierError::MathOverflow)?
+                        / BPS_DENOMINATOR as u128;
+                    u64::try_from(k).map_err(|_| PierError::MathOverflow)?
+                }
+                _ => 0,
+            };
+            let pay = amount - keep;
+            if pay > 0 {
                 token_interface::transfer_checked(
                     CpiContext::new(
                         payout_program_id,
@@ -1081,9 +1121,25 @@ pub mod pier {
                             authority: ctx.accounts.issuer.to_account_info(),
                         },
                     ),
-                    amount,
+                    pay,
                     decimals,
                 )?;
+            }
+            if keep > 0 {
+                token_interface::transfer_checked(
+                    CpiContext::new(
+                        payout_program_id,
+                        token_interface::TransferChecked {
+                            from: ctx.accounts.payer_payout.to_account_info(),
+                            mint: ctx.accounts.payout_mint.to_account_info(),
+                            to: ctx.remaining_accounts[split_count + 1].clone(),
+                            authority: ctx.accounts.issuer.to_account_info(),
+                        },
+                    ),
+                    keep,
+                    decimals,
+                )?;
+                withheld = keep;
             }
             paid_to_parties = paid_to_parties
                 .checked_add(amount)
@@ -1113,7 +1169,24 @@ pub mod pier {
         let now = Clock::get()?.unix_timestamp;
         let metric = report.metric;
         let report_index = report.index;
-        let asset_key = asset.key();
+
+        if let Some(mut reserve) = reserve_state {
+            reserve.balance = reserve.balance.checked_add(withheld).ok_or(PierError::MathOverflow)?;
+            reserve.withheld_total = reserve
+                .withheld_total
+                .checked_add(withheld)
+                .ok_or(PierError::MathOverflow)?;
+            let info = &ctx.remaining_accounts[split_count];
+            require!(info.is_writable, PierError::ReserveMismatch);
+            let mut data = info.try_borrow_mut_data()?;
+            reserve.try_serialize(&mut &mut data[..])?;
+            emit!(ReserveWithheld {
+                asset: asset_key,
+                index: report_index,
+                amount: withheld,
+                balance: reserve.balance,
+            });
+        }
 
         let asset = &mut ctx.accounts.asset;
         let increment = (investor_amount as u128)
@@ -1155,6 +1228,152 @@ pub mod pier {
             index: report_index,
             revenue,
             investor_amount,
+        });
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------
+    // Operator performance reserve
+    // ---------------------------------------------------------------
+
+    /// The issuer opens a performance reserve for the asset. From then on
+    /// `bps` of the operator's cut is withheld at every settlement.
+    pub fn init_reserve(ctx: Context<InitReserve>, bps: u16) -> Result<()> {
+        require!(bps as u64 <= BPS_DENOMINATOR, PierError::InvalidArgument);
+        let status = ctx.accounts.asset.status;
+        require!(
+            status == asset_status::DRAFT || status == asset_status::OFFERING || status == asset_status::ISSUED,
+            PierError::WrongAssetStatus
+        );
+        let reserve = &mut ctx.accounts.reserve;
+        reserve.asset = ctx.accounts.asset.key();
+        reserve.vault = ctx.accounts.reserve_vault.key();
+        reserve.bps = bps;
+        reserve.balance = 0;
+        reserve.withheld_total = 0;
+        reserve.slashed_total = 0;
+        reserve.released_total = 0;
+        reserve.slash_count = 0;
+        reserve.bump = ctx.bumps.reserve;
+        reserve.vault_bump = ctx.bumps.reserve_vault;
+        emit!(ReserveInitialized {
+            asset: reserve.asset,
+            bps,
+        });
+        Ok(())
+    }
+
+    /// Anyone may charge a caught over-claim to the reserve: a rejected
+    /// report, or one that was over tolerance and had to be corrected. The
+    /// penalty is about the over-claimed amount, capped by the reserve, and is
+    /// credited to all outstanding units. Once per report.
+    pub fn slash_reserve(ctx: Context<SlashReserve>, index: u64) -> Result<()> {
+        let asset = &ctx.accounts.asset;
+        let report = &ctx.accounts.report;
+        require!(report.index == index, PierError::InvalidArgument);
+        let over = report.deviation_bps > asset.tolerance_bps as u32 && report.verified_at > 0;
+        let caught = report.status == report_status::REJECTED
+            || (over
+                && (report.status == report_status::VERIFIED || report.status == report_status::SETTLED));
+        require!(caught, PierError::NotSlashable);
+        let outstanding = asset
+            .units_sold
+            .checked_sub(asset.units_retired)
+            .ok_or(PierError::MathOverflow)?;
+        require!(outstanding > 0, PierError::NoUnitsOutstanding);
+        let reserve = &ctx.accounts.reserve;
+        let share = report.deviation_bps.min(BPS_DENOMINATOR as u32) as u128;
+        let overclaim = (report.revenue as u128)
+            .checked_mul(share)
+            .ok_or(PierError::MathOverflow)?
+            / BPS_DENOMINATOR as u128;
+        let amount = u64::try_from(overclaim)
+            .map_err(|_| PierError::MathOverflow)?
+            .min(reserve.balance);
+        require!(amount > 0, PierError::NothingToSlash);
+
+        let id_bytes = asset.id.to_le_bytes();
+        let seeds: &[&[u8]] = &[SEED_ASSET, id_bytes.as_ref(), &[asset.bump]];
+        token_interface::transfer_checked(
+            CpiContext::new_with_signer(
+                ctx.accounts.payout_token_program.key(),
+                token_interface::TransferChecked {
+                    from: ctx.accounts.reserve_vault.to_account_info(),
+                    mint: ctx.accounts.payout_mint.to_account_info(),
+                    to: ctx.accounts.payout_vault.to_account_info(),
+                    authority: ctx.accounts.asset.to_account_info(),
+                },
+                &[seeds],
+            ),
+            amount,
+            ctx.accounts.payout_mint.decimals,
+        )?;
+
+        let now = Clock::get()?.unix_timestamp;
+        let deviation_bps = ctx.accounts.report.deviation_bps;
+        let asset_key = ctx.accounts.asset.key();
+        let asset = &mut ctx.accounts.asset;
+        let increment = (amount as u128)
+            .checked_mul(PRECISION)
+            .ok_or(PierError::MathOverflow)?
+            / outstanding as u128;
+        asset.acc_per_unit = asset.acc_per_unit.checked_add(increment).ok_or(PierError::MathOverflow)?;
+        asset.total_to_investors = asset
+            .total_to_investors
+            .checked_add(amount)
+            .ok_or(PierError::MathOverflow)?;
+
+        let reserve = &mut ctx.accounts.reserve;
+        reserve.balance -= amount;
+        reserve.slashed_total = reserve.slashed_total.checked_add(amount).ok_or(PierError::MathOverflow)?;
+        reserve.slash_count = reserve.slash_count.saturating_add(1);
+
+        let record = &mut ctx.accounts.slash_record;
+        record.asset = asset_key;
+        record.index = index;
+        record.amount = amount;
+        record.deviation_bps = deviation_bps;
+        record.at = now;
+        record.bump = ctx.bumps.slash_record;
+
+        emit!(ReserveSlashed {
+            asset: asset_key,
+            index,
+            amount,
+            balance: reserve.balance,
+        });
+        Ok(())
+    }
+
+    /// After redemption the issuer takes back what is left in the reserve.
+    pub fn release_reserve(ctx: Context<ReleaseReserve>) -> Result<()> {
+        let asset = &ctx.accounts.asset;
+        require!(asset.status == asset_status::REDEEMED, PierError::WrongAssetStatus);
+        let amount = ctx.accounts.reserve.balance;
+        if amount > 0 {
+            let id_bytes = asset.id.to_le_bytes();
+            let seeds: &[&[u8]] = &[SEED_ASSET, id_bytes.as_ref(), &[asset.bump]];
+            token_interface::transfer_checked(
+                CpiContext::new_with_signer(
+                    ctx.accounts.payout_token_program.key(),
+                    token_interface::TransferChecked {
+                        from: ctx.accounts.reserve_vault.to_account_info(),
+                        mint: ctx.accounts.payout_mint.to_account_info(),
+                        to: ctx.accounts.issuer_payout.to_account_info(),
+                        authority: ctx.accounts.asset.to_account_info(),
+                    },
+                    &[seeds],
+                ),
+                amount,
+                ctx.accounts.payout_mint.decimals,
+            )?;
+        }
+        let reserve = &mut ctx.accounts.reserve;
+        reserve.balance = 0;
+        reserve.released_total = reserve.released_total.checked_add(amount).ok_or(PierError::MathOverflow)?;
+        emit!(ReserveReleased {
+            asset: reserve.asset,
+            amount,
         });
         Ok(())
     }
@@ -2103,6 +2322,98 @@ pub struct RetireUnits<'info> {
 }
 
 #[derive(Accounts)]
+pub struct InitReserve<'info> {
+    #[account(mut)]
+    pub issuer: Signer<'info>,
+    #[account(
+        seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()],
+        bump = asset.bump,
+        has_one = issuer @ PierError::Unauthorized
+    )]
+    pub asset: Box<Account<'info, Asset>>,
+    #[account(
+        init,
+        payer = issuer,
+        space = 8 + Reserve::INIT_SPACE,
+        seeds = [SEED_RESERVE, asset.key().as_ref()],
+        bump
+    )]
+    pub reserve: Box<Account<'info, Reserve>>,
+    #[account(address = asset.payout_mint)]
+    pub payout_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(
+        init,
+        payer = issuer,
+        seeds = [SEED_RESERVE_VAULT, asset.key().as_ref()],
+        bump,
+        token::mint = payout_mint,
+        token::authority = asset,
+        token::token_program = payout_token_program
+    )]
+    pub reserve_vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub payout_token_program: Interface<'info, TokenInterface>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(index: u64)]
+pub struct SlashReserve<'info> {
+    #[account(mut)]
+    pub caller: Signer<'info>,
+    #[account(mut, seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()], bump = asset.bump)]
+    pub asset: Box<Account<'info, Asset>>,
+    #[account(
+        seeds = [SEED_REPORT, asset.key().as_ref(), index.to_le_bytes().as_ref()],
+        bump = report.bump,
+        has_one = asset
+    )]
+    pub report: Box<Account<'info, Report>>,
+    #[account(mut, seeds = [SEED_RESERVE, asset.key().as_ref()], bump = reserve.bump, has_one = asset)]
+    pub reserve: Box<Account<'info, Reserve>>,
+    #[account(mut, address = reserve.vault)]
+    pub reserve_vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut, address = asset.payout_vault)]
+    pub payout_vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(address = asset.payout_mint)]
+    pub payout_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(
+        init,
+        payer = caller,
+        space = 8 + SlashRecord::INIT_SPACE,
+        seeds = [SEED_SLASH, asset.key().as_ref(), index.to_le_bytes().as_ref()],
+        bump
+    )]
+    pub slash_record: Box<Account<'info, SlashRecord>>,
+    pub payout_token_program: Interface<'info, TokenInterface>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct ReleaseReserve<'info> {
+    pub issuer: Signer<'info>,
+    #[account(
+        seeds = [SEED_ASSET, asset.id.to_le_bytes().as_ref()],
+        bump = asset.bump,
+        has_one = issuer @ PierError::Unauthorized
+    )]
+    pub asset: Box<Account<'info, Asset>>,
+    #[account(mut, seeds = [SEED_RESERVE, asset.key().as_ref()], bump = reserve.bump, has_one = asset)]
+    pub reserve: Box<Account<'info, Reserve>>,
+    #[account(mut, address = reserve.vault)]
+    pub reserve_vault: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(address = asset.payout_mint)]
+    pub payout_mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(
+        mut,
+        token::mint = payout_mint,
+        token::authority = issuer,
+        token::token_program = payout_token_program
+    )]
+    pub issuer_payout: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub payout_token_program: Interface<'info, TokenInterface>,
+}
+
+#[derive(Accounts)]
 pub struct SettleReport<'info> {
     pub issuer: Signer<'info>,
     #[account(
@@ -2225,6 +2536,34 @@ pub struct RestrictionSet {
     pub investor: Pubkey,
     pub locked_units: u64,
     pub reason_hash: [u8; 32],
+}
+
+#[event]
+pub struct ReserveInitialized {
+    pub asset: Pubkey,
+    pub bps: u16,
+}
+
+#[event]
+pub struct ReserveWithheld {
+    pub asset: Pubkey,
+    pub index: u64,
+    pub amount: u64,
+    pub balance: u64,
+}
+
+#[event]
+pub struct ReserveSlashed {
+    pub asset: Pubkey,
+    pub index: u64,
+    pub amount: u64,
+    pub balance: u64,
+}
+
+#[event]
+pub struct ReserveReleased {
+    pub asset: Pubkey,
+    pub amount: u64,
 }
 
 #[event]
@@ -2412,4 +2751,10 @@ pub enum PierError {
     NotMatured,
     #[msg("No units to retire")]
     NothingToRetire,
+    #[msg("The reserve accounts do not match the asset")]
+    ReserveMismatch,
+    #[msg("This report was not caught over-claiming")]
+    NotSlashable,
+    #[msg("Nothing to take from the reserve")]
+    NothingToSlash,
 }

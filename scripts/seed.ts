@@ -414,6 +414,11 @@ async function main() {
   }
   console.log("allocated and issued; supply attested");
 
+  // Operator performance reserves: half of the operator's cut is withheld at
+  // every settlement, and caught over-claims are paid to holders from it.
+  for (const asset of [solar.asset, ship.asset]) await as("issuer").initReserve(asset, 5_000);
+  console.log("performance reserves opened");
+
   // 30 finished days. The last ones are left unsubmitted, so the demo's data
   // collector has real past days to submit instead of inventing future ones.
   const days = daysBack(30, 1);
@@ -503,6 +508,11 @@ async function main() {
     }
     await giveWon("issuer", entry.revenue); // electricity sale proceeds arrive at the issuer
     await as("issuer").settleReport(solar.asset, submitted.index);
+    if (plan === "inflated-resolved") {
+      // The over-tolerance report is charged to the operator's reserve.
+      await as("admin").slashReserve(solar.asset, submitted.index);
+      entry.slashed = true;
+    }
     process.stdout.write(".");
   }
   writeJson("solar/index.json", { asset: solar.asset.toBase58(), site, days: solarIndex });

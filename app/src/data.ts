@@ -350,6 +350,9 @@ const instructionNames: Record<string, string> = {
   BuyListing: "매매 체결",
   RedeemAsset: "만기 상환",
   RetireUnits: "수익권 소각",
+  InitReserve: "운용사 보증금 개설",
+  SlashReserve: "운용사 보증금 청구",
+  ReleaseReserve: "운용사 보증금 반환",
   CloseOffering: "모집 마감",
   WithdrawRaise: "모집금 인출",
   TransferUnits: "수익권 이전",
@@ -439,6 +442,10 @@ export async function loadActivity(assets: AssetView[], limit = 40): Promise<Act
     const traded = find("Traded");
     const redeemed = find("AssetRedeemed");
     const retired = find("UnitsRetired");
+    const withheld = find("ReserveWithheld");
+    const reserveOpened = find("ReserveInitialized");
+    const slashed = find("ReserveSlashed");
+    const released = find("ReserveReleased");
 
     if (subscribed) {
       asset = subscribed.asset.toBase58();
@@ -467,7 +474,7 @@ export async function loadActivity(assets: AssetView[], limit = 40): Promise<Act
       text = `${periodOf(resolved)} ${resolved.approved ? `기준값으로 고쳐 승인 (${metric(resolved.metric, unitOf(resolved))})` : "반려"}`;
     } else if (settled) {
       asset = settled.asset.toBase58();
-      text = `${periodOf(settled)} 정산: 수익 ${won(settled.revenue)}, 투자자 몫 ${won(settled.investorAmount)}`;
+      text = `${periodOf(settled)} 정산: 수익 ${won(settled.revenue)}, 투자자 몫 ${won(settled.investorAmount)}${withheld && num(withheld.amount) > 0 ? `, 운용사 보증금 ${won(withheld.amount)} 적립` : ""}`;
     } else if (created) {
       asset = created.asset.toBase58();
       text = `자산 등록: ${nameOf(created)}`;
@@ -498,6 +505,16 @@ export async function loadActivity(assets: AssetView[], limit = 40): Promise<Act
         ? `${nameOf(restricted)} ${nameOfWallet(restricted.investor)} ${locked.toLocaleString("ko-KR")}좌 처분제한 등록`
         : `${nameOf(restricted)} ${nameOfWallet(restricted.investor)} 처분제한 해제`;
       parties = [restricted.investor.toBase58()];
+    } else if (slashed) {
+      asset = slashed.asset.toBase58();
+      text = `${periodOf(slashed)} 과다 보고: 운용사 보증금 ${won(slashed.amount)}을 투자자에게 지급`;
+      amount = undefined;
+    } else if (reserveOpened) {
+      asset = reserveOpened.asset.toBase58();
+      text = `${nameOf(reserveOpened)} 운용사 보증금 개설: 운용사 몫의 ${percentOfBps(reserveOpened.bps)}를 정산 때마다 적립`;
+    } else if (released) {
+      asset = released.asset.toBase58();
+      text = `${nameOf(released)} 상환 뒤 운용사 보증금 ${won(released.amount)} 반환`;
     } else if (traded) {
       asset = traded.asset.toBase58();
       const n = num(traded.units).toLocaleString("ko-KR");
