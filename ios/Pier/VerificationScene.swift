@@ -370,12 +370,21 @@ struct VerificationScene: View {
     }
 
     private func loadSolar() async -> SceneData? {
-        guard report.dataUri.hasPrefix("data/"), let meter = await json(report.dataUri),
-              let meterRows = meter["hourly"] as? [[String: Any]] else { return nil }
+        // A simulated submission ("sim:solar:<day>:<factor>") is the irradiance-based expectation
+        // times a factor, the same way the data collector made it (adapters/solar.ts simulateMeter).
+        var simFactor: Double?
+        if report.dataUri.hasPrefix("sim:solar:") {
+            let parts = report.dataUri.split(separator: ":")
+            if parts.count >= 4 { simFactor = Double(parts[3]) }
+        }
         var meterByHour: [Int: Double] = [:]
-        for row in meterRows {
-            if let h = hourOf(row["time"] as? String ?? ""), let wh = (row["meterWh"] as? NSNumber)?.doubleValue {
-                meterByHour[h] = wh / 1000
+        if simFactor == nil {
+            guard report.dataUri.hasPrefix("data/"), let meter = await json(report.dataUri),
+                  let meterRows = meter["hourly"] as? [[String: Any]] else { return nil }
+            for row in meterRows {
+                if let h = hourOf(row["time"] as? String ?? ""), let wh = (row["meterWh"] as? NSNumber)?.doubleValue {
+                    meterByHour[h] = wh / 1000
+                }
             }
         }
         // The verifier's evidence: the seeded file, or the Open-Meteo answer it points to.
@@ -396,7 +405,7 @@ struct VerificationScene: View {
                     expectedByHour[h] = capacity * w / 1000 * ratio
                 }
             }
-        } else if report.evidenceUri.hasPrefix("https://"), let url = URL(string: report.evidenceUri),
+        } else if let url = await irradianceURL(),
                   let (raw, _) = try? await URLSession.shared.data(from: url),
                   let body = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
                   let hourly = body["hourly"] as? [String: Any],
@@ -409,6 +418,9 @@ struct VerificationScene: View {
                 if let h = hourOf(t) { expectedByHour[h] = capacity * w.doubleValue / 1000 * ratio }
             }
         }
+        if let simFactor {
+            for (h, kwh) in expectedByHour { meterByHour[h] = kwh * simFactor }
+        }
         guard !meterByHour.isEmpty, !expectedByHour.isEmpty else { return nil }
         let lit = (0..<24).filter { (meterByHour[$0] ?? 0) > 0.05 || (expectedByHour[$0] ?? 0) > 0.05 }
         guard let first = lit.first, let last = lit.last else { return nil }
@@ -416,6 +428,17 @@ struct VerificationScene: View {
             SolarHour(hour: $0, expectedKwh: expectedByHour[$0] ?? 0, meterKwh: meterByHour[$0] ?? 0)
         }
         return .solar(hours)
+    }
+
+    /// The Open-Meteo request the verifier used, or the same request built from the site.
+    private func irradianceURL() async -> URL? {
+        if report.evidenceUri.hasPrefix("https://") { return URL(string: report.evidenceUri) }
+        guard report.dataUri.hasPrefix("sim:solar:"),
+              let site = (await json("data/solar/asset.json"))?["site"] as? [String: Any],
+              let lat = (site["latitude"] as? NSNumber)?.doubleValue,
+              let lon = (site["longitude"] as? NSNumber)?.doubleValue else { return nil }
+        let day = kstDay
+        return URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&start_date=\(day)&end_date=\(day)&hourly=shortwave_radiation&timezone=Asia%2FSeoul")
     }
 
     private func loadShip() async -> SceneData? {

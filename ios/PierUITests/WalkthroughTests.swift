@@ -508,3 +508,221 @@ final class WalkthroughTests: XCTestCase {
         switchAccount("investorA")
     }
 }
+
+// MARK: Demo video takes
+//
+// Slow, paused walkthroughs for screen recording. Each tap is logged with the wall-clock time and
+// the touch point (in points) to SHOT_DIR/taps-<take>.txt, so the video can draw a touch marker.
+extension WalkthroughTests {
+    private func logTap(_ element: XCUIElement, _ what: String) {
+        let f = element.frame
+        let line = String(format: "%.3f %.1f %.1f %@\n", Date().timeIntervalSince1970, f.midX, f.midY, what)
+        let url = URL(fileURLWithPath: shotDir).appendingPathComponent("taps-\(demoTake).txt")
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close()
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private func mark(_ what: String) {
+        let line = String(format: "%.3f -1 -1 %@\n", Date().timeIntervalSince1970, what)
+        let url = URL(fileURLWithPath: shotDir).appendingPathComponent("taps-\(demoTake).txt")
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close()
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private var demoTake: String { ProcessInfo.processInfo.environment["DEMO_TAKE"] ?? "take" }
+
+    private func demoTap(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 20) {
+        guard element.waitForExistence(timeout: timeout) else { XCTFail("찾지 못함: \(what)"); return }
+        logTap(element, what)
+        pause(0.35)
+        element.tap()
+    }
+
+    /// Scrolls slowly until the element sits in the upper middle of the screen.
+    private func bringIntoView(_ element: XCUIElement, _ what: String, low: CGFloat = 0.22, high: CGFloat = 0.62) {
+        guard element.waitForExistence(timeout: 15) else { XCTFail("찾지 못함: \(what)"); return }
+        let window = app.windows.firstMatch.frame
+        var tries = 0
+        while tries < 16 {
+            let y = element.frame.midY / window.height
+            if y >= low && y <= high && element.isHittable { break }
+            let target = (low + high) / 2
+            var dy = (y - target) * window.height
+            dy = max(-330, min(330, dy))
+            if abs(dy) < 24 { break }
+            let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dy > 0 ? 0.7 : 0.3))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -dy)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+            pause(0.5)
+            tries += 1
+        }
+    }
+
+    private func slowScroll(_ dy: CGFloat) {
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dy > 0 ? 0.72 : 0.3))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -dy)),
+                    withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    private func waitBanner(_ fragment: String, hold: Double, timeout: TimeInterval = 40) {
+        XCTAssertTrue(text(containing: fragment).waitForExistence(timeout: timeout), "알림이 뜨지 않음: \(fragment)")
+        mark("banner \(fragment)")
+        pause(hold)
+    }
+
+    /// Take 1: an investor reads the evidence behind a payout and buys from another holder.
+    func testDemoInvestor() {
+        XCTAssertTrue(text(containing: "보유 상품").waitForExistence(timeout: 30), "홈이 뜨지 않음")
+        pause(1.0)
+        mark("start")
+        pause(3.0)
+        let row = app.buttons["asset-row-0"]
+        bringIntoView(row, "상품 0", low: 0.3, high: 0.7)
+        pause(1.0)
+        demoTap(row, "상품 0")
+        XCTAssertTrue(app.buttons["order-open"].waitForExistence(timeout: 15))
+        mark("product")
+        pause(3.0)
+        demoTap(app.buttons["detail-tab-검증"], "검증 탭")
+        pause(2.0)
+        bringIntoView(app.otherElements["carbon-value-card"], "탄소 가치", low: 0.2, high: 0.5)
+        mark("carbon")
+        pause(3.5)
+        bringIntoView(app.otherElements["trust-card"], "신뢰 이력", low: 0.2, high: 0.5)
+        mark("trust")
+        pause(4.0)
+        let passed = app.buttons[ProcessInfo.processInfo.environment["DEMO_PASSED_ROW"] ?? "report-row-17"]
+        bringIntoView(passed, "통과한 실적", low: 0.3, high: 0.6)
+        pause(1.0)
+        demoTap(passed, "통과한 실적")
+        XCTAssertTrue(app.otherElements["verification-scene"].waitForExistence(timeout: 10), "검증 장면이 뜨지 않음")
+        mark("scene")
+        pause(8.0)
+        demoTap(app.buttons["닫기"], "닫기")
+        pause(1.2)
+        let info = app.buttons["detail-tab-정보"]
+        if !info.isHittable { bringIntoView(info, "정보 탭", low: 0.05, high: 0.5) }
+        demoTap(info, "정보 탭")
+        pause(1.5)
+        bringIntoView(app.otherElements["reserve-card"], "운용사 보증금", low: 0.2, high: 0.5)
+        mark("reserve")
+        pause(5.0)
+        let market = app.buttons["detail-tab-매매"]
+        if !market.isHittable { bringIntoView(market, "매매 탭", low: 0.05, high: 0.5) }
+        demoTap(market, "매매 탭")
+        mark("market")
+        pause(3.0)
+        demoTap(app.buttons["order-open"], "매수")
+        XCTAssertTrue(app.buttons["order-next"].waitForExistence(timeout: 10), "매수 화면이 뜨지 않음")
+        pause(1.2)
+        for digit in ["1", "0", "0"] { demoTap(app.buttons["key-\(digit)"], digit); pause(0.25) }
+        pause(1.2)
+        demoTap(app.buttons["order-next"], "다음")
+        XCTAssertTrue(app.buttons["order-confirm"].waitForExistence(timeout: 10))
+        mark("confirm")
+        pause(3.0)
+        demoTap(app.buttons["order-confirm"], "매수 확인")
+        XCTAssertTrue(text(containing: "매수가 체결됐어요").waitForExistence(timeout: 40), "체결 화면이 뜨지 않음")
+        mark("bought")
+        pause(4.5)
+        demoTap(app.buttons["order-done"], "확인")
+        pause(2.0)
+        mark("end")
+    }
+
+    /// Take 2: an inflated report is held, corrected by two verifiers and charged to the operator's reserve.
+    func testDemoProcess() {
+        XCTAssertTrue(text(containing: "보유 상품").waitForExistence(timeout: 30), "홈이 뜨지 않음")
+        pause(1.0)
+        mark("start")
+        pause(1.0)
+        demoTap(app.tabBars.buttons["전체"], "전체 탭")
+        pause(1.2)
+        let console = app.buttons["open-console"]
+        bringIntoView(console, "데모 콘솔", low: 0.2, high: 0.75)
+        demoTap(console, "데모 콘솔")
+        pause(1.5)
+        mark("console")
+        let inflate = app.buttons["부풀린 실적 제출"]
+        bringIntoView(inflate, "부풀린 실적 제출", low: 0.35, high: 0.7)
+        mark("collector")
+        pause(2.0)
+        demoTap(inflate, "부풀린 실적 제출")
+        waitBanner("부풀린 값", hold: 3.5)
+        let verify = app.buttons["대조"].firstMatch
+        bringIntoView(verify, "대조", low: 0.3, high: 0.7)
+        mark("verifier")
+        pause(1.5)
+        demoTap(verify, "대조")
+        waitBanner("정산 보류", hold: 3.5)
+
+        // The held report's verification scene, on the investor's product screen.
+        demoTap(app.tabBars.buttons["홈"], "홈 탭")
+        pause(1.0)
+        let row = app.buttons["asset-row-0"]
+        bringIntoView(row, "상품 0", low: 0.3, high: 0.7)
+        demoTap(row, "상품 0")
+        XCTAssertTrue(app.buttons["order-open"].waitForExistence(timeout: 15))
+        pause(1.0)
+        demoTap(app.buttons["detail-tab-검증"], "검증 탭")
+        pause(1.0)
+        let held = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "report-row-", "확인 필요")).firstMatch
+        bringIntoView(held, "보류된 실적", low: 0.3, high: 0.6)
+        let heldId = held.identifier
+        pause(0.8)
+        demoTap(held, "보류된 실적")
+        XCTAssertTrue(app.otherElements["verification-scene"].waitForExistence(timeout: 10), "검증 장면이 뜨지 않음")
+        mark("held-scene")
+        pause(8.0)
+        demoTap(app.buttons["닫기"], "닫기")
+        pause(1.0)
+        demoTap(app.navigationBars.buttons.firstMatch, "뒤로")
+        pause(1.0)
+        demoTap(app.tabBars.buttons["전체"], "전체 탭")
+        pause(1.5)
+
+        // Two verifiers correct it; the over-claim is charged to the operator's reserve.
+        let fix = app.buttons["고쳐 승인"].firstMatch
+        bringIntoView(fix, "고쳐 승인", low: 0.3, high: 0.7)
+        mark("fix")
+        pause(1.5)
+        demoTap(fix, "고쳐 승인")
+        waitBanner("고쳐 승인했습니다", hold: 4.5)
+        demoTap(app.tabBars.buttons["홈"], "홈 탭")
+        pause(1.0)
+        bringIntoView(row, "상품 0", low: 0.3, high: 0.7)
+        demoTap(row, "상품 0")
+        XCTAssertTrue(app.buttons["order-open"].waitForExistence(timeout: 15))
+        pause(1.0)
+        demoTap(app.buttons["detail-tab-검증"], "검증 탭")
+        pause(1.0)
+        let fixed = app.buttons[heldId]
+        bringIntoView(fixed, "고친 실적", low: 0.3, high: 0.6)
+        pause(0.8)
+        demoTap(fixed, "고친 실적")
+        XCTAssertTrue(app.otherElements["verification-scene"].waitForExistence(timeout: 10), "검증 장면이 뜨지 않음")
+        mark("fixed-scene")
+        pause(8.0)
+        demoTap(app.buttons["닫기"], "닫기")
+        pause(1.0)
+        demoTap(app.navigationBars.buttons.firstMatch, "뒤로")
+        pause(1.0)
+        demoTap(app.tabBars.buttons["전체"], "전체 탭")
+        pause(1.5)
+
+        // A figure changed after the meter signed it never gets on chain.
+        let tamper = app.buttons["console-tamper"]
+        bringIntoView(tamper, "값 바꿔 제출", low: 0.35, high: 0.7)
+        mark("tamper")
+        pause(1.5)
+        demoTap(tamper, "값 바꿔 제출")
+        waitBanner("서명한 값과 달라", hold: 4.5)
+        mark("end")
+    }
+}
