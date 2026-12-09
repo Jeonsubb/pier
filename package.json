@@ -1,5 +1,23 @@
 {
   "name": "pier",
+  "description": "검증을 통과한 실적만큼만 배당되는 부산 실물자산 토큰증권. 솔라나 프로그램(Token-2022), 웹, 아이폰 앱",
+  "homepage": "https://jeonsubb.github.io/pier",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jeonsubb/pier.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Jeonsubb/pier/issues"
+  },
+  "keywords": [
+    "solana",
+    "anchor",
+    "token-2022",
+    "rwa",
+    "sto",
+    "busan",
+    "carbon"
+  ],
   "private": true,
   "license": "MIT",
   "type": "module",
