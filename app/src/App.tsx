@@ -14,6 +14,7 @@ import { Route, go, goTab, useRoute, useStore } from "./store";
 import { ActivityRow, NoticeBanner } from "./ui";
 import { ChainProgress } from "./visual/progress";
 import { LiveBoard } from "./visual/LiveBoard";
+import { LogoMark } from "./visual/Logo";
 
 type Tab = "home" | "products" | "my" | "news" | "more";
 
@@ -121,7 +122,7 @@ function IntroPanel() {
   return (
     <aside className="side side-left">
       <div className="brand-block">
-        <img src="icon.png" alt="" width={52} height={52} />
+        <LogoMark size={44} scale={false} />
         <div>
           <h1>Pier</h1>
           <p>부산 실물자산 수익권</p>

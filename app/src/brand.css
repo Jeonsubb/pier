@@ -1,0 +1,157 @@
+/* Pier identity. Loaded last.
+   World: a harbour office. Chart-paper ground, hull navy for ink and actions,
+   colour only where it carries meaning (red up, blue down, green passed, amber held).
+   Figures are set in a DIN-like face, the kind painted on hulls and containers. */
+
+@font-face { font-family: "Pier Num"; font-weight: 400; font-display: swap; src: url("/fonts/Barlow-500.woff2") format("woff2"); unicode-range: U+0030-0039, U+0025, U+002B-002E; }
+@font-face { font-family: "Pier Num"; font-weight: 500; font-display: swap; src: url("/fonts/Barlow-500.woff2") format("woff2"); unicode-range: U+0030-0039, U+0025, U+002B-002E; }
+@font-face { font-family: "Pier Num"; font-weight: 600; font-display: swap; src: url("/fonts/Barlow-600.woff2") format("woff2"); unicode-range: U+0030-0039, U+0025, U+002B-002E; }
+@font-face { font-family: "Pier Num"; font-weight: 700; font-display: swap; src: url("/fonts/Barlow-700.woff2") format("woff2"); unicode-range: U+0030-0039, U+0025, U+002B-002E; }
+@font-face { font-family: "Pier Num"; font-weight: 800; font-display: swap; src: url("/fonts/Barlow-700.woff2") format("woff2"); unicode-range: U+0030-0039, U+0025, U+002B-002E; }
+@font-face { font-family: "Pier Mark"; font-weight: 700; font-display: swap; src: url("/fonts/BarlowSemiCondensed-700.woff2") format("woff2"); }
+
+html:root {
+  --canvas: #eef1ee;
+  --surface: #fbfcfb;
+  --sunken: #e9ede9;
+  --line: #d6dcd8;
+  --ink: #10263d;
+  --sub: #47586a;
+  --dim: #7c8a96;
+  --brand: #10263d;
+  --on-brand: #fbfcfb;
+  --brand-soft: #dfe6ea;
+  --up: #d23b3b;
+  --down: #2a66c9;
+  --warn: #b66a00;
+  --warn-soft: #f8ecd2;
+  --bad: #c93636;
+  --bad-soft: #f8e2e0;
+  --good: #1d7a55;
+  --good-soft: #dcefe5;
+  --outside: #e4e8e4;
+  --glass-bg: rgba(251, 252, 251, 0.82);
+  --glass-edge: rgba(16, 38, 61, 0.1);
+  --glass-shadow: 0 8px 24px rgba(16, 38, 61, 0.1), 0 1px 2px rgba(16, 38, 61, 0.06);
+  --pressed: rgba(16, 38, 61, 0.06);
+  --tab-on: rgba(16, 38, 61, 0.08);
+  --skeleton: #e2e7e3;
+  --skeleton-hi: #eef1ee;
+  font-family: "Pier Num", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard Variable", "Pretendard",
+    "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  html:root {
+    --canvas: #0c1826;
+    --surface: #132334;
+    --sunken: #1a2d41;
+    --line: #25394e;
+    --ink: #e8eef2;
+    --sub: #a9b8c6;
+    --dim: #73879a;
+    --brand: #dbe6ee;
+    --on-brand: #0c1826;
+    --brand-soft: #1d3247;
+    --up: #f0686a;
+    --down: #6aa2f5;
+    --warn: #e9a23b;
+    --warn-soft: #33290f;
+    --bad: #f0686a;
+    --bad-soft: #3a1c22;
+    --good: #55c596;
+    --good-soft: #12302a;
+    --outside: #08111c;
+    --glass-bg: rgba(19, 35, 52, 0.84);
+    --glass-edge: rgba(232, 238, 242, 0.1);
+    --glass-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --pressed: rgba(232, 238, 242, 0.06);
+    --tab-on: rgba(232, 238, 242, 0.1);
+    --skeleton: #16283a;
+    --skeleton-hi: #1d3247;
+  }
+}
+
+::selection { background: color-mix(in srgb, var(--brand) 22%, transparent); }
+html :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* What sits on the action colour */
+html .pill-brand, html .fill-button, html .result-mark.ok, html .radio.on, html .tl-done .tl-dot { color: var(--on-brand); }
+html .result-mark.ok { background: var(--good); color: #fff; }
+html .cp-step.done .cp-dot { background: var(--good); border-color: var(--good); }
+html .tabbar button.on { color: var(--ink); }
+
+/* One radius scale: 14 for cards, 10 inside them, pills only for small controls */
+html .card { border-radius: 14px; border: 1px solid var(--line); }
+html .card .card, html .sheet .card { border-color: transparent; }
+html .sk { border-radius: 14px !important; }
+
+/* Desktop: a column on a page, not a phone on a desk */
+@media (min-width: 1000px) {
+  html .stage { gap: 0; padding: 0 24px; justify-content: center; }
+  html .app {
+    flex: 0 0 460px;
+    height: 100vh;
+    border-radius: 0;
+    box-shadow: none;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+  html .side { padding: 40px 36px 56px; }
+  html .side-left { flex-basis: 380px; }
+  html .side-right { flex-basis: 400px; }
+  html body { background: var(--canvas); }
+}
+
+/* Left panel: plain type, rules instead of tiles */
+html .brand-block { gap: 14px; align-items: center; color: var(--ink); }
+html .brand-block h1 { font-family: "Pier Mark", inherit; font-size: 34px; font-weight: 700; letter-spacing: 0; line-height: 1; }
+html .brand-block p { font-size: 13px; color: var(--sub); margin-top: 3px; }
+html .side-left .side-lead { font-size: 22px; font-weight: 700; line-height: 1.38; letter-spacing: -0.3px; margin-top: 22px; text-wrap: balance; }
+html .intro-figures { display: block; margin-top: 18px; border-top: 1px solid var(--ink); }
+html .intro-figures div { display: flex; align-items: baseline; justify-content: space-between; background: none; border-radius: 0; padding: 11px 0; border-bottom: 1px solid var(--line); }
+html .intro-figures strong { order: 2; font-size: 20px; font-weight: 600; letter-spacing: 0; }
+html .intro-figures span { order: 1; font-size: 14px; margin: 0; }
+html .intro-links { background: none; border-radius: 0; padding: 0; margin-top: 22px; }
+html .intro-links button { padding: 12px 0; border-radius: 0; border-bottom: 1px solid var(--line); }
+html .intro-links button:hover { background: none; }
+html .intro-links button:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+html .intro-link-icon { display: none; }
+html .intro-tour { margin-top: 14px; }
+html .intro-tour summary { padding: 10px 0; border-radius: 0; }
+html .intro-tour summary:hover { background: none; color: var(--ink); }
+html .tour button { padding: 8px 0; border-radius: 0; font-size: 14px; }
+html .tour-num { background: none; color: var(--dim); width: auto; min-width: 14px; font-weight: 600; }
+
+/* Right panel */
+html .side-title { font-size: 13px; font-weight: 600; color: var(--sub); }
+html .side-feed { background: none; border: 0; border-top: 1px solid var(--ink); border-radius: 0; padding: 4px 0 0 !important; }
+
+/* The live board keeps its own night palette; only the mark and wordmark change */
+html .lb-brand, html .live-brand { color: inherit; }
+
+/* Wordmark */
+html .wordmark { font-family: "Pier Mark", inherit; font-weight: 700; font-size: 26px; letter-spacing: 0; }
+
+/* Desktop: the trial notice gets its own line under the column */
+@media (min-width: 1000px) {
+  html .app { height: calc(100vh - 36px); border-bottom: 1px solid var(--line); }
+  html .stage { align-items: flex-start; }
+  html .side { height: calc(100vh - 36px); }
+  html .trial-line.strip { height: 36px; display: flex; align-items: center; justify-content: center; bottom: 0; background: var(--canvas); }
+}
+
+/* Right panel: product status as rows, no tiles inside tiles */
+html .side-right .side-stack { gap: 0; border-top: 1px solid var(--ink); }
+html .side-right .side-stack > .card { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 14px 0 !important; }
+html .side-right .stage-row { gap: 18px; margin-top: 10px; }
+html .side-right .pipe-stage { background: none; border-radius: 0; padding: 0; display: flex; align-items: baseline; gap: 6px; flex: none; }
+html .side-right .pipe-stage span { font-size: 12.5px; }
+html .side-right .pipe-stage strong { font-size: 15px; }
+html .side-right .side-title { margin-bottom: 8px; }
+html .side-right .thumb { border-radius: 6px !important; }
+
+/* Live board: the map credit sits in the top corner, clear of the route label */
+html .lb-map-note { top: 14px; bottom: auto; left: 18px; right: auto; max-width: 60%; }
+html .lb-title, html .lb-head h1 { font-family: "Pier Mark", inherit; }
+html .lb-feed,html .lb-flow { border-radius: 14px; }
+html .lb-counters > div,html .lb-feed,html .lb-flow { border-radius: 14px; }

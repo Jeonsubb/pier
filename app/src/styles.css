@@ -521,7 +521,7 @@ select {
   top: calc(var(--safe-top) + 8px);
   left: 16px;
   right: 16px;
-  animation: notice-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+  animation: notice-in 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 }
 @keyframes notice-in {
   from {
@@ -1683,7 +1683,7 @@ select {
   display: grid;
   place-items: center;
   color: #fff;
-  animation: pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+  animation: pop 0.45s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .result-mark.ok {
   background: var(--brand);

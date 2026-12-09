@@ -2,6 +2,7 @@
 // Meant for a demo-day screen: counters at the top, the assets on the map,
 // the ship's voyages on an inset, and the record feed on the right. Pins pulse
 // once when a new record about their asset arrives, and only then.
+import { LogoMark } from "./Logo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { legBounds, simulateLeg, defaultProfile, VoyageLeg } from "../../../adapters/ship";
 import { config, explorerUrl } from "../chain";
@@ -368,7 +369,7 @@ export function LiveBoard() {
     <div className="lb">
       <header className="lb-top">
         <div className="lb-brand">
-          <img src="icon.png" alt="" width={40} height={40} />
+          <LogoMark size={30} scale={false} />
           <div>
             <h1>Pier 부산</h1>
             <p>
