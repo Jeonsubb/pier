@@ -32,11 +32,13 @@ export function MoneyFlow({
   const investor = report.investorAmount || Math.floor((revenue * asset.investorShareBps) / 10_000);
 
   const parts: Part[] = [{ key: "investors", label: "투자자", amount: investor, tone: "ink" }];
+  // The reserve is withheld from the operator's cut: role 0, otherwise the first share (as the program does).
+  const operatorAt = Math.max(0, asset.splits.findIndex((s) => s.role === 0));
   asset.splits.forEach((s, i) => {
     const amount = Math.floor((revenue * s.bps) / 10_000);
-    const withheld = s.role === 0 && reserve ? Math.floor((amount * reserve.bps) / 10_000) : 0;
+    const withheld = i === operatorAt && reserve ? Math.floor((amount * reserve.bps) / 10_000) : 0;
     parts.push({ key: `split-${s.role}`, label: roleName(s.role), amount: amount - withheld, tone: i % 2 === 0 ? "a" : "b" });
-    if (withheld > 0) parts.push({ key: "reserve", label: "운용사 보증금", note: "걸리면 투자자에게", amount: withheld, tone: "warn" });
+    if (withheld > 0) parts.push({ key: "reserve", label: "실적 보증금", amount: withheld, tone: "warn" });
   });
 
   const sorted = [...holders].sort((a, b) => b.units - a.units);
