@@ -1,3 +1,4 @@
+import { EmptyNote, Mascot } from "./visual/Mascot";
 import "./shell.css";
 import { config, explorerUrl } from "./chain";
 import { compactWon, pct, timeOfDay } from "./format";
@@ -153,6 +154,7 @@ function IntroPanel() {
       </nav>
       <details className="intro-tour">
         <summary>
+          <Mascot pose="guide" size={44} />
           처음이라면 3분 둘러보기
           <Icon name="chevronDown" size={14} stroke={2.6} />
         </summary>
@@ -197,7 +199,7 @@ function LivePanel() {
             {state.activity.slice(0, 6).map((item) => (
               <ActivityRow key={item.signature} item={item} />
             ))}
-            {state.activity.length === 0 && <p className="label dim">아직 기록이 없어요.</p>}
+            {state.activity.length === 0 && <EmptyNote text="아직 기록이 없어요." />}
           </div>
           <h2 className="side-title">상품 현황</h2>
           <div className="side-stack">

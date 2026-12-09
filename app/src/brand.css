@@ -213,3 +213,14 @@ html .side-feed, html .side-right .side-stack { border-top-color: var(--line); }
 html .trial-badge { color: var(--accent); background: none; padding: 0; }
 html .brand-block h1, html .wordmark { color: var(--brand); }
 html .activity-detail a, html .intro-links button:hover strong { color: var(--brand); }
+
+/* 동백이 */
+.mascot { display: block; object-fit: contain; flex: none; user-select: none; -webkit-user-drag: none; }
+.empty-note { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0 10px; color: var(--sub); font-size: 14px; }
+.result-mascot { margin: 0 auto 6px; animation: mascot-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes mascot-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .result-mascot { animation: none; } }
+html .intro-tour summary { justify-content: flex-start; gap: 10px; }
+html .intro-tour summary svg { margin-left: auto; }
+.guide-hero { display: flex; align-items: center; gap: 14px; }
+.guide-hero .guide-lead { margin: 0; }

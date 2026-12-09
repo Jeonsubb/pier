@@ -1,3 +1,4 @@
+import { EmptyNote } from "../visual/Mascot";
 import { count, dayHeading, demandText, untilText, day, compactWon } from "../format";
 import { Icon } from "../icons";
 import { Activity, Asset, pendingCount, settledReports, stageOf, stageOrder } from "../model";
@@ -27,7 +28,7 @@ export function News() {
       <SectionHeader title="최근 기록" />
       {state.activity.length === 0 && (
         <Card>
-          <p className="label dim">아직 기록이 없어요.</p>
+          <EmptyNote text="아직 기록이 없어요." />
         </Card>
       )}
       {days.map((d) => (

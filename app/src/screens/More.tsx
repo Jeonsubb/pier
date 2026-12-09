@@ -1,3 +1,4 @@
+import { Mascot } from "../visual/Mascot";
 import { config, explorerUrl } from "../chain";
 import { timeOfDay } from "../format";
 import { Icon, IconName } from "../icons";
@@ -150,7 +151,7 @@ export function Guide() {
   return (
     <Screen tabbar={false} header={<TopBar title="서비스 안내" backTo="/more" />}>
       <Card>
-        <p className="guide-lead">부산의 실물자산에서 나오는 수익을, 검증된 실적만큼 나눠 받습니다.</p>
+        <div className="guide-hero"><Mascot pose="guide" size={96} /><p className="guide-lead">부산의 실물자산에서 나오는 수익을, 검증된 실적만큼 나눠 받습니다.</p></div>
         {guideSteps.map(([title, text], i) => (
           <div key={title} className="guide-step">
             <span className="guide-num">{i + 1}</span>

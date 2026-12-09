@@ -1,3 +1,4 @@
+import { Mascot } from "../visual/Mascot";
 import { useCallback, useEffect, useState } from "react";
 import type { ActionResponse } from "../api";
 import { changeText, count, dateTime, units as unitsText, won } from "../format";
@@ -199,9 +200,7 @@ export function OrderFlow({ asset: initial, onClose }: { asset: Asset; onClose: 
       {step === "done" && result && (
         <div className="order-step padded done">
           <div className="grow" />
-          <span className={`result-mark ${result.ok ? "ok" : "bad"}`}>
-            <Icon name={result.ok ? "check" : "x"} size={40} stroke={3.2} />
-          </span>
+          <Mascot pose={result.ok ? "base" : "no"} size={128} className="result-mascot" />
           <h2 className="result-title">{result.ok ? "청약이 접수됐어요" : "청약이 거부됐어요"}</h2>
           <p className="result-text">
             {result.ok ? (
@@ -542,9 +541,7 @@ export function BuyFlow({ asset: initial, seller, onClose }: { asset: Asset; sel
       {step === "done" && result && (
         <div className="order-step padded done">
           <div className="grow" />
-          <span className={`result-mark ${result.ok ? "ok" : "bad"}`}>
-            <Icon name={result.ok ? "check" : "x"} size={40} stroke={3.2} />
-          </span>
+          <Mascot pose={result.ok ? "base" : "no"} size={128} className="result-mascot" />
           <h2 className="result-title">{result.ok ? "매수가 체결됐어요" : "매수가 거부됐어요"}</h2>
           <p className="result-text">
             {result.ok && bought ? (

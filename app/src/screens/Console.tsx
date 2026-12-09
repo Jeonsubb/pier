@@ -1,3 +1,4 @@
+import { EmptyNote } from "../visual/Mascot";
 import { ReactNode, useRef, useState } from "react";
 import { templateList } from "../api";
 import { bps, clock, compactWon, count, dateTime, demandText, fullDay, metric, period, rangeText, units as unitsText, untilText, waitText, won } from "../format";
@@ -129,7 +130,7 @@ export function Console() {
       {role === "operator" && <OperatorCard asset={asset} accounts={state.accounts} holders={holders} />}
       <SectionHeader title="이 상품의 최근 기록" />
       <Card pad={16}>
-        {items.length === 0 && <p className="label dim">아직 기록이 없어요.</p>}
+        {items.length === 0 && <EmptyNote text="아직 기록이 없어요." />}
         {items.map((item) => (
           <ActivityRow key={item.signature} item={item} />
         ))}
