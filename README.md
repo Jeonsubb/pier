@@ -6,7 +6,7 @@
 
 검증을 통과한 실적만큼만 배당되는 부산 실물자산 토큰증권
 
-[라이브 데모](https://jeonsubb.github.io/pier) · [부산 관제 화면](https://jeonsubb.github.io/pier/#/live) · [데모 영상](https://youtu.be/Q41jbPM7U1M) · [피칭 영상](https://youtu.be/x0_hgt-8tKk) · [소개서 PDF](docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf) · [서비스 설명서](https://jeonsubb.github.io/pier/guide.html)
+[라이브 데모](https://jeonsubb.github.io/pier) · [부산 관제 화면](https://jeonsubb.github.io/pier/#/live) · [데모 영상](https://youtu.be/Q41jbPM7U1M) · [피칭 영상](https://youtu.be/x0_hgt-8tKk) · [소개서 PDF](docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf) · [서비스 설명서](https://jeonsubb.github.io/pier/guide.html) · [기술 문서](docs/TECHNICAL.md)
 
 ![Solana Anchor 1.1.2](https://img.shields.io/badge/Solana-Anchor%201.1.2-9945FF?logo=solana&logoColor=white)
 ![SPL Token-2022](https://img.shields.io/badge/SPL-Token--2022-0A8F84)
@@ -24,6 +24,23 @@
 - **무엇을 파나**: 부산 탄소감축 설비(산단 물류창고 지붕 태양광, 부산항 선박의 연료절감 장치)의 수익권을 1좌 1만 원 단위 토큰으로 발행합니다. 보유 승인을 받은 계좌만 가질 수 있고, 프로그램을 거쳐야만 움직입니다.
 - **무엇이 다른가**: 배당의 근거인 실적을 그대로 믿지 않습니다. 계량기 서명, 설비와 무관한 자료로 다시 계산한 기준값, 검증기관 3곳 중 2곳의 확인을 모두 거쳐야 돈이 나갑니다. 부풀린 것이 걸리면 운용사 보증금이 투자자에게 넘어갑니다.
 - **어떻게 만들었나**: 토큰증권 발행 절차(서류 등록, 심사, 청약, 배정, 총량 대사, 매매, 상환)를 솔라나 프로그램 명령 26개로 옮겼습니다. 운영자의 재량이 아니라 코드가 규칙을 강제합니다.
+
+## 기술 문서
+
+[docs/TECHNICAL.md](docs/TECHNICAL.md)에 토큰 설계, 계정(PDA)과 시드, 명령 26개의 서명자와 검사, 계량기 서명 바이트 구조, 정족수·편차 계산, 배당 회계, 보증금, devnet 실제 사례 계산, 클라이언트 구조, 배포, 보안 모델을 도식과 함께 정리했습니다.
+
+![전체 구성](docs/diagrams/architecture.png)
+
+## Solana에서 토큰화하는 방식
+
+![수익권 토큰 설계](docs/diagrams/token.png)
+
+- 상품마다 Token-2022 민트를 하나 만들고, 소수점 0으로 1토큰 = 1좌입니다.
+- 확장 두 가지를 켭니다. **DefaultAccountState = Frozen**이라 투자자 토큰 계정은 처음부터 얼어 있어 지갑끼리 직접 보낼 수 없습니다. **PermanentDelegate = Asset PDA**라 상품 계정이 매매, 강제 이전, 소각 때 보유분을 옮길 수 있습니다.
+- 민트 권한과 동결 권한도 Asset PDA입니다. PDA는 개인 키가 없어 Pier 프로그램만 서명할 수 있습니다.
+- 그래서 토큰은 Pier 명령 안에서만 움직입니다. 명령은 자격, 1인 한도, 처분제한, 주문 수량을 확인한 뒤 "해동 → transfer_checked → 재동결"을 한 번에 합니다.
+- 청약 시점에는 토큰이 없습니다. 마감 후 배정된 만큼만 찍히고(`mint_to`), 전자등록기관 역할이 토큰 총량과 장부 수량을 대사합니다.
+- 돈(청약금, 배당, 보증금)은 Asset PDA가 소유한 금고 세 개에 있고, 배당은 1좌당 누적값(`acc_per_unit`) 하나로 계산해 보유자가 몇 명이든 정산 비용이 같습니다.
 
 ## 어떻게 믿나
 
