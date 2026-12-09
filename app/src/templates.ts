@@ -20,7 +20,7 @@ export const templates = [
     assetType: AssetType.ShipEnergySaving,
     metricUnit: MetricUnit.FuelKilogram,
     name: "컨테이너선 프로펠러 덕트 개조",
-    location: "부산항 선적 (데모 선박)",
+    location: "부산항 선적",
     totalUnits: 120_000,
     toleranceBps: 2_500,
     investorShareBps: 6_000,

@@ -373,7 +373,7 @@ export async function getState(accountId: string) {
   const issuerRecords: any[] = issuerKeys.length
     ? await (reader.program.account as any).issuerRecord.fetchMultiple(issuerKeys.map((k) => pda.issuer(new PublicKey(k))))
     : [];
-  const issuerNames = new Map(issuerKeys.map((k, i) => [k, issuerRecords[i]?.name ?? ""]));
+  const issuerNames = new Map(issuerKeys.map((k, i) => [k, (issuerRecords[i]?.name ?? "").replace(/\s*\(데모\)$/, "")]));
   // Reserves of every asset in one request, slash records of all assets in another.
   const reserveAccounts: any[] = assets.length
     ? await (reader.program.account as any).reserve.fetchMultiple(assets.map((x) => pda.reserve(x.key)))

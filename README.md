@@ -115,7 +115,7 @@ docs            문서, 소개서, 화면 캡처
 | [빌드와 배포](docs/DEPLOY.md) | 로컬 실행, SBPF v3 빌드, devnet 업그레이드, 데모 데이터, GitHub Pages |
 | [화면 모음](docs/SCREENS.md) | 투자자, 발행, 검증, 데모 콘솔, 어두운 화면 |
 | [소개서 PDF](docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf) | 발표 장표 25쪽 |
-| [서비스 설명서](docs/guide.html) | 도식과 계산기가 든 한 장짜리 HTML. 내려받아 열거나 [미리보기](https://htmlpreview.github.io/?https://github.com/Jeonsubb/pier/blob/main/docs/guide.html)로 봅니다 |
+| [서비스 설명서](docs/guide.html) | 도식과 계산기가 든 한 장짜리 HTML. 내려받아 열거나 [미리보기](https://jeonsubb.github.io/pier/guide.html)로 봅니다 |
 
 ## 직접 돌려 보기
 
