@@ -25,31 +25,35 @@ extension Color {
 /// the tab bar, toolbar buttons, the order bar, sheets and notices.
 enum Palette {
     /// Screen background.
-    static let canvas = Color(light: 0xF2F4F6, dark: 0x0E1013)
+    static let canvas = Color(light: 0xF5F6FB, dark: 0x0C1130)
     /// Cards on the canvas.
-    static let surface = Color(light: 0xFFFFFF, dark: 0x1A1C20)
+    static let surface = Color(light: 0xFFFFFF, dark: 0x141A40)
     /// Tiles and fields inside a card.
-    static let sunken = Color(light: 0xF2F4F6, dark: 0x25282E)
-    static let line = Color(light: 0xE5E8EB, dark: 0x2B2E35)
+    static let sunken = Color(light: 0xEEF1F8, dark: 0x1C2452)
+    static let line = Color(light: 0xDDE2EE, dark: 0x283164)
 
-    static let ink = Color(light: 0x191F28, dark: 0xF3F4F6)
-    static let sub = Color(light: 0x4E5968, dark: 0xB0B8C1)
-    static let dim = Color(light: 0x8B95A1, dark: 0x7B838E)
+    static let ink = Color(light: 0x161C3D, dark: 0xECEFFA)
+    static let sub = Color(light: 0x4B5378, dark: 0xAEB5D8)
+    static let dim = Color(light: 0x878EAB, dark: 0x7781AB)
 
-    /// Brand color: the green-blue of the sea off Busan.
-    static let brand = Color(light: 0x0A8F84, dark: 0x2BC4B6)
-    static let brandSoft = Color(light: 0xE2F4F2, dark: 0x13302E)
+    /// Brand colours from Busan's city identity: its blue for actions,
+    /// light blue as a second tone, magenta as the one highlight.
+    static let brand = Color(light: 0x1B4094, dark: 0x7EA6F5)
+    static let brandSoft = Color(light: 0xE4EAF7, dark: 0x1F2B60)
+    static let sky = Color(light: 0x3B86C9, dark: 0x63A8E6)
+    static let accent = Color(light: 0xD12E7C, dark: 0xF0629F)
+    static let violet = Color(light: 0x5B2083, dark: 0xA57BE0)
 
     /// Korean market convention: gains in red, losses in blue.
-    static let up = Color(light: 0xF04452, dark: 0xF4606D)
-    static let down = Color(light: 0x3182F6, dark: 0x5B9BFF)
-    static let downSoft = Color(light: 0xE8F1FE, dark: 0x16263D)
+    static let up = Color(light: 0xE0314B, dark: 0xF46A7E)
+    static let down = Color(light: 0x2F6FDE, dark: 0x6C9DF5)
+    static let downSoft = Color(light: 0xE6EEFC, dark: 0x1A2A55)
 
     static let warn = Color(light: 0xDB8600, dark: 0xFFB84D)
     static let warnSoft = Color(light: 0xFFF2D9, dark: 0x3A2D12)
     static let bad = Color(light: 0xE5484D, dark: 0xFF6B6F)
     static let badSoft = Color(light: 0xFDE8E9, dark: 0x3A1A1C)
-    static let good = Color(light: 0x0E9F6E, dark: 0x3DD68C)
+    static let good = Color(light: 0x0E8F63, dark: 0x4FCA9C)
     static let goodSoft = Color(light: 0xE1F5EC, dark: 0x12301F)
 }
 
