@@ -478,21 +478,35 @@ export function ActivityRow({ item, personal }: { item: Activity; personal?: boo
     item.kind?.endsWith("Report") && item.assetAddress
       ? state?.assets.find((a) => a.address === item.assetAddress)?.name
       : undefined;
+  const [open, setOpen] = useState(false);
   return (
-    <div className="activity-row">
+    <div className={`activity-row ${open ? "open" : ""}`}>
       <span className={`activity-icon tone-${tone}`}>
         <Icon name={icon} size={18} stroke={2} />
       </span>
       <div className="activity-text">
-        <p>{item.text}</p>
-        {product && <small className="sub">{product}</small>}
-        <small className="dim">
-          {!personal && <span>{item.actor}</span>}
-          <span>{clock(item.time)}</span>
-          <a href={item.explorer} target="_blank" rel="noreferrer">
-            기록
-          </a>
-        </small>
+        <button className="activity-main" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <p>{item.text}</p>
+          <span className="activity-time num">{clock(item.time)}</span>
+        </button>
+        {open && (
+          <dl className="activity-detail">
+            {product && (
+              <>
+                <dt>상품</dt>
+                <dd>{product}</dd>
+              </>
+            )}
+            <dt>실행</dt>
+            <dd>{item.actor}</dd>
+            <dt>원본</dt>
+            <dd>
+              <a href={item.explorer} target="_blank" rel="noreferrer">
+                솔라나 기록 열기
+              </a>
+            </dd>
+          </dl>
+        )}
       </div>
       {personal && amount != null && (
         <strong className="num activity-amount" style={{ color: amount >= 0 ? "var(--up)" : "var(--ink)" }}>

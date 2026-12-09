@@ -155,3 +155,48 @@ html .lb-map-note { top: 14px; bottom: auto; left: 18px; right: auto; max-width:
 html .lb-title, html .lb-head h1 { font-family: "Pier Mark", inherit; }
 html .lb-feed,html .lb-flow { border-radius: 14px; }
 html .lb-counters > div,html .lb-feed,html .lb-flow { border-radius: 14px; }
+
+/* Activity rows: one line and the time; the rest opens on tap */
+html .activity-row { padding: 9px 0; align-items: center; }
+html .activity-row.open { align-items: flex-start; }
+html .activity-icon { width: 32px; height: 32px; }
+html .activity-main { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; text-align: left; color: inherit; cursor: pointer; }
+html .activity-main p { font-size: 14.5px; font-weight: 500; line-height: 1.4; }
+html .activity-main:hover p { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--dim); }
+html .activity-time { flex: none; font-size: 13px; color: var(--sub); }
+html .activity-detail { display: grid; grid-template-columns: 44px 1fr; gap: 4px 10px; margin: 6px 0 4px; padding: 10px 12px; background: var(--sunken); border-radius: 10px; font-size: 13.5px; }
+html .activity-detail dt { color: var(--sub); }
+html .activity-detail dd { margin: 0; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+html .activity-detail a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Settlement split: one bar and a legend */
+.mf2 { display: flex; flex-direction: column; gap: 12px; }
+.mf2-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; color: var(--sub); }
+.mf2-head strong { font-size: 22px; font-weight: 700; color: var(--ink); }
+.mf2-bar { display: flex; gap: 2px; height: 28px; }
+.mf2-bar i { display: block; min-width: 4px; border-radius: 3px; }
+.mf2 .t-ink { background: var(--ink); }
+.mf2 .t-a { background: color-mix(in srgb, var(--ink) 42%, var(--surface)); }
+.mf2 .t-b { background: color-mix(in srgb, var(--ink) 22%, var(--surface)); }
+.mf2 .t-warn { background: var(--warn); }
+.mf2-legend, .mf2-holders { list-style: none; margin: 0; padding: 0; }
+.mf2-legend li { display: grid; grid-template-columns: 12px 1fr auto 104px; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
+.mf2-legend li:last-child { border-bottom: 0; }
+.mf2-legend li > i { width: 12px; height: 12px; border-radius: 3px; }
+.mf2-legend strong, .mf2-holders strong { text-align: right; font-weight: 600; }
+.mf2-share { color: var(--sub); font-size: 13.5px; }
+.mf2-more { border-top: 1px solid var(--line); }
+.mf2-more summary { list-style: none; cursor: pointer; padding: 10px 0 4px; font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; }
+.mf2-more summary::-webkit-details-marker { display: none; }
+.mf2-more summary::after { content: "보기"; font-weight: 500; color: var(--sub); }
+.mf2-more[open] summary::after { content: "접기"; }
+.mf2-holders li { display: grid; grid-template-columns: 96px 1fr 96px 64px; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; }
+.mf2-holders .mf2-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mf2-track { height: 8px; background: var(--sunken); border-radius: 2px; overflow: hidden; }
+.mf2-track i { display: block; height: 100%; background: var(--ink); }
+.mf2-units { text-align: right; color: var(--sub); font-size: 13px; }
+@media (max-width: 520px) {
+  .mf2-holders li { grid-template-columns: 84px 1fr 88px; }
+  .mf2-units { display: none; }
+}
+html .lb-flow { overflow-y: auto; scrollbar-width: thin; }

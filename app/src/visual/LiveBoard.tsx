@@ -501,7 +501,6 @@ export function LiveBoard() {
               asset={lastSettled.asset}
               report={lastSettled.report}
               holders={holdersOf(lastSettled.asset.id)}
-              height={176}
             />
           </div>
         )}
