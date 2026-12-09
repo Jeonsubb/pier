@@ -8,12 +8,12 @@
 
 부산 블록체인 해커톤 2026 · Track 1 Busan RWA · 팀 동백
 
-<a href="https://jeonsubb.github.io/pier"><img src="https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EB%B8%8C_%EB%8D%B0%EB%AA%A8-1b4094?style=for-the-badge&logo=solana&logoColor=white" alt="라이브 데모"></a>
-<a href="https://jeonsubb.github.io/pier/#/live"><img src="https://img.shields.io/badge/%EB%B6%80%EC%82%B0_%EA%B4%80%EC%A0%9C_%ED%99%94%EB%A9%B4-3b86c9?style=for-the-badge&logo=googlemaps&logoColor=white" alt="부산 관제 화면"></a>
-<a href="https://youtu.be/am-QKzEpXBY"><img src="https://img.shields.io/badge/%EB%8D%B0%EB%AA%A8_%EC%98%81%EC%83%81-d12e7c?style=for-the-badge&logo=youtube&logoColor=white" alt="데모 영상"></a>
-<a href="https://youtu.be/nnQlyW3etq8"><img src="https://img.shields.io/badge/%ED%94%BC%EC%B9%AD_%EC%98%81%EC%83%81-d12e7c?style=for-the-badge&logo=youtube&logoColor=white" alt="피칭 영상"></a>
-<a href="docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf"><img src="https://img.shields.io/badge/%EC%86%8C%EA%B0%9C%EC%84%9C_PDF-5b2083?style=for-the-badge&logo=adobeacrobatreader&logoColor=white" alt="소개서 PDF"></a>
-<a href="docs/TECHNICAL.md"><img src="https://img.shields.io/badge/%EA%B8%B0%EC%88%A0_%EB%AC%B8%EC%84%9C-161c3d?style=for-the-badge&logo=readthedocs&logoColor=white" alt="기술 문서"></a>
+<a href="https://jeonsubb.github.io/pier"><img src="https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EB%B8%8C_%EB%8D%B0%EB%AA%A8-1b4094?style=flat&logo=solana&logoColor=white" alt="라이브 데모"></a>
+<a href="https://jeonsubb.github.io/pier/#/live"><img src="https://img.shields.io/badge/%EB%B6%80%EC%82%B0_%EA%B4%80%EC%A0%9C_%ED%99%94%EB%A9%B4-3b86c9?style=flat&logo=googlemaps&logoColor=white" alt="부산 관제 화면"></a>
+<a href="https://youtu.be/am-QKzEpXBY"><img src="https://img.shields.io/badge/%EB%8D%B0%EB%AA%A8_%EC%98%81%EC%83%81-d12e7c?style=flat&logo=youtube&logoColor=white" alt="데모 영상"></a>
+<a href="https://youtu.be/nnQlyW3etq8"><img src="https://img.shields.io/badge/%ED%94%BC%EC%B9%AD_%EC%98%81%EC%83%81-d12e7c?style=flat&logo=youtube&logoColor=white" alt="피칭 영상"></a>
+<a href="docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf"><img src="https://img.shields.io/badge/%EC%86%8C%EA%B0%9C%EC%84%9C_PDF-5b2083?style=flat&logo=adobeacrobatreader&logoColor=white" alt="소개서 PDF"></a>
+<a href="docs/TECHNICAL.md"><img src="https://img.shields.io/badge/%EA%B8%B0%EC%88%A0_%EB%AC%B8%EC%84%9C-161c3d?style=flat&logo=readthedocs&logoColor=white" alt="기술 문서"></a>
 
 <img src="https://img.shields.io/badge/Solana_devnet-9945FF?style=flat-square&logo=solana&logoColor=white" alt="Solana devnet"> <img src="https://img.shields.io/badge/Anchor_%C2%B7_Rust-000000?style=flat-square&logo=rust&logoColor=white" alt="Anchor · Rust"> <img src="https://img.shields.io/badge/Token--2022-1b4094?style=flat-square" alt="Token-2022"> <img src="https://img.shields.io/badge/React_%C2%B7_Vite-087ea4?style=flat-square&logo=react&logoColor=white" alt="React · Vite"> <img src="https://img.shields.io/badge/SwiftUI_%C2%B7_iOS_26-F05138?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI · iOS 26"> <img src="https://img.shields.io/badge/%EB%AA%85%EB%A0%B9_26%EA%B0%9C-3b86c9?style=flat-square" alt="명령 26개"> <img src="https://img.shields.io/badge/%EC%A0%90%EA%B2%80_86%EA%B0%9C_%ED%86%B5%EA%B3%BC-2f855a?style=flat-square" alt="점검 86개 통과">
 
