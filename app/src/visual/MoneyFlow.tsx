@@ -38,7 +38,7 @@ export function MoneyFlow({
     const amount = Math.floor((revenue * s.bps) / 10_000);
     const withheld = i === operatorAt && reserve ? Math.floor((amount * reserve.bps) / 10_000) : 0;
     parts.push({ key: `split-${s.role}`, label: roleName(s.role), amount: amount - withheld, tone: i % 2 === 0 ? "a" : "b" });
-    if (withheld > 0) parts.push({ key: "reserve", label: "실적 보증금", amount: withheld, tone: "warn" });
+    if (withheld > 0) parts.push({ key: "reserve", label: "운용사 보증금", amount: withheld, tone: "warn" });
   });
 
   const sorted = [...holders].sort((a, b) => b.units - a.units);

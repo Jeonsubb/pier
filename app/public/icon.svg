@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <style>.s{stroke:#10263d}.f{fill:#10263d}@media (prefers-color-scheme: dark){.s{stroke:#e6edf2}.f{fill:#e6edf2}}</style>
-  <circle class="s" cx="48" cy="48" r="27" fill="none" stroke-width="8"/>
-  <path class="f" d="M21 48a27 27 0 0 0 54 0z"/>
-  <path class="s" d="M4 48h88" stroke-width="8"/>
+  <path fill="#5b2083" d="M22 10l18 20v20H22z"/>
+  <path fill="#d12e7c" d="M22 10h38l20 20H40z"/>
+  <path fill="#e2679f" d="M40 30h40L60 50H40z"/>
+  <path fill="#3b86c9" d="M40 50h20L40 60z"/>
+  <path fill="#1b4094" d="M22 50h18v27L22 86z"/>
 </svg>

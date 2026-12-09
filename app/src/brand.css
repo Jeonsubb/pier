@@ -1,7 +1,7 @@
 /* Pier identity. Loaded last.
-   World: a harbour office. Chart-paper ground, hull navy for ink and actions,
-   colour only where it carries meaning (red up, blue down, green passed, amber held).
-   Figures are set in a DIN-like face, the kind painted on hulls and containers. */
+   Tone taken from Busan's city identity: its blue for actions, its magenta as the one
+   highlight, white ground. Colour otherwise only where it carries meaning
+   (red up, blue down, green passed, amber held). */
 
 @font-face { font-family: "Pier Num"; font-weight: 400; font-display: swap; src: url("/fonts/Barlow-500.woff2") format("woff2"); unicode-range: U+0030-0039, U+0025, U+002B-002E; }
 @font-face { font-family: "Pier Num"; font-weight: 500; font-display: swap; src: url("/fonts/Barlow-500.woff2") format("woff2"); unicode-range: U+0030-0039, U+0025, U+002B-002E; }
@@ -11,63 +11,69 @@
 @font-face { font-family: "Pier Mark"; font-weight: 700; font-display: swap; src: url("/fonts/BarlowSemiCondensed-700.woff2") format("woff2"); }
 
 html:root {
-  --canvas: #eef1ee;
-  --surface: #fbfcfb;
-  --sunken: #e9ede9;
-  --line: #d6dcd8;
-  --ink: #10263d;
-  --sub: #47586a;
-  --dim: #7c8a96;
-  --brand: #10263d;
-  --on-brand: #fbfcfb;
-  --brand-soft: #dfe6ea;
-  --up: #d23b3b;
-  --down: #2a66c9;
-  --warn: #b66a00;
-  --warn-soft: #f8ecd2;
-  --bad: #c93636;
-  --bad-soft: #f8e2e0;
-  --good: #1d7a55;
-  --good-soft: #dcefe5;
-  --outside: #e4e8e4;
-  --glass-bg: rgba(251, 252, 251, 0.82);
-  --glass-edge: rgba(16, 38, 61, 0.1);
-  --glass-shadow: 0 8px 24px rgba(16, 38, 61, 0.1), 0 1px 2px rgba(16, 38, 61, 0.06);
-  --pressed: rgba(16, 38, 61, 0.06);
-  --tab-on: rgba(16, 38, 61, 0.08);
-  --skeleton: #e2e7e3;
-  --skeleton-hi: #eef1ee;
+  --canvas: #f5f6fb;
+  --surface: #ffffff;
+  --sunken: #eef1f8;
+  --line: #dde2ee;
+  --ink: #161c3d;
+  --sub: #4b5378;
+  --dim: #878eab;
+  --brand: #1b4094;
+  --on-brand: #ffffff;
+  --brand-soft: #e4eaf7;
+  --accent: #d12e7c;
+  --sky: #3b86c9;
+  --violet: #5b2083;
+  --up: #e0314b;
+  --down: #2f6fde;
+  --warn: #b86e00;
+  --warn-soft: #fbefd6;
+  --bad: #d13a3a;
+  --bad-soft: #fbe4e4;
+  --good: #0e8f63;
+  --good-soft: #dcf3ea;
+  --outside: #eceef6;
+  --glass-bg: rgba(255, 255, 255, 0.84);
+  --glass-edge: rgba(27, 64, 148, 0.12);
+  --glass-shadow: 0 8px 24px rgba(22, 28, 61, 0.1), 0 1px 2px rgba(22, 28, 61, 0.06);
+  --pressed: rgba(27, 64, 148, 0.07);
+  --tab-on: rgba(27, 64, 148, 0.08);
+  --skeleton: #e6e9f3;
+  --skeleton-hi: #f2f4fa;
   font-family: "Pier Num", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard Variable", "Pretendard",
     "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   html:root {
-    --canvas: #0c1826;
-    --surface: #132334;
-    --sunken: #1a2d41;
-    --line: #25394e;
-    --ink: #e8eef2;
-    --sub: #a9b8c6;
-    --dim: #73879a;
-    --brand: #dbe6ee;
-    --on-brand: #0c1826;
-    --brand-soft: #1d3247;
-    --up: #f0686a;
-    --down: #6aa2f5;
-    --warn: #e9a23b;
-    --warn-soft: #33290f;
-    --bad: #f0686a;
-    --bad-soft: #3a1c22;
-    --good: #55c596;
-    --good-soft: #12302a;
-    --outside: #08111c;
-    --glass-bg: rgba(19, 35, 52, 0.84);
-    --glass-edge: rgba(232, 238, 242, 0.1);
+    --canvas: #0c1130;
+    --surface: #141a40;
+    --sunken: #1c2452;
+    --line: #283164;
+    --ink: #eceffa;
+    --sub: #aeb5d8;
+    --dim: #7781ab;
+    --brand: #7ea6f5;
+    --on-brand: #0c1130;
+    --brand-soft: #1f2b60;
+    --accent: #f0629f;
+    --sky: #63a8e6;
+    --violet: #a57be0;
+    --up: #f46a7e;
+    --down: #6c9df5;
+    --warn: #eba63f;
+    --warn-soft: #342a12;
+    --bad: #f46a6a;
+    --bad-soft: #3b1c2a;
+    --good: #4fca9c;
+    --good-soft: #12332f;
+    --outside: #080c24;
+    --glass-bg: rgba(20, 26, 64, 0.86);
+    --glass-edge: rgba(236, 239, 250, 0.1);
     --glass-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
-    --pressed: rgba(232, 238, 242, 0.06);
-    --tab-on: rgba(232, 238, 242, 0.1);
-    --skeleton: #16283a;
-    --skeleton-hi: #1d3247;
+    --pressed: rgba(236, 239, 250, 0.06);
+    --tab-on: rgba(126, 166, 245, 0.14);
+    --skeleton: #182048;
+    --skeleton-hi: #1f2b60;
   }
 }
 
@@ -78,7 +84,7 @@ html :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 html .pill-brand, html .fill-button, html .result-mark.ok, html .radio.on, html .tl-done .tl-dot { color: var(--on-brand); }
 html .result-mark.ok { background: var(--good); color: #fff; }
 html .cp-step.done .cp-dot { background: var(--good); border-color: var(--good); }
-html .tabbar button.on { color: var(--ink); }
+html .tabbar button.on { color: var(--brand); }
 
 /* One radius scale: 14 for cards, 10 inside them, pills only for small controls */
 html .card { border-radius: 14px; border: 1px solid var(--line); }
@@ -175,9 +181,9 @@ html .activity-detail a { color: var(--ink); text-decoration: underline; text-un
 .mf2-head strong { font-size: 22px; font-weight: 700; color: var(--ink); }
 .mf2-bar { display: flex; gap: 2px; height: 28px; }
 .mf2-bar i { display: block; min-width: 4px; border-radius: 3px; }
-.mf2 .t-ink { background: var(--ink); }
-.mf2 .t-a { background: color-mix(in srgb, var(--ink) 42%, var(--surface)); }
-.mf2 .t-b { background: color-mix(in srgb, var(--ink) 22%, var(--surface)); }
+.mf2 .t-ink { background: var(--brand); }
+.mf2 .t-a { background: var(--sky); }
+.mf2 .t-b { background: color-mix(in srgb, var(--sky) 45%, var(--surface)); }
 .mf2 .t-warn { background: var(--warn); }
 .mf2-legend, .mf2-holders { list-style: none; margin: 0; padding: 0; }
 .mf2-legend li { display: grid; grid-template-columns: 12px 1fr auto 104px; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
@@ -193,10 +199,17 @@ html .activity-detail a { color: var(--ink); text-decoration: underline; text-un
 .mf2-holders li { display: grid; grid-template-columns: 96px 1fr 96px 64px; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; }
 .mf2-holders .mf2-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mf2-track { height: 8px; background: var(--sunken); border-radius: 2px; overflow: hidden; }
-.mf2-track i { display: block; height: 100%; background: var(--ink); }
+.mf2-track i { display: block; height: 100%; background: var(--brand); }
 .mf2-units { text-align: right; color: var(--sub); font-size: 13px; }
 @media (max-width: 520px) {
   .mf2-holders li { grid-template-columns: 84px 1fr 88px; }
   .mf2-units { display: none; }
 }
 html .lb-flow { overflow-y: auto; scrollbar-width: thin; }
+
+/* The one highlight */
+html .intro-figures { border-top: 2px solid var(--accent); }
+html .side-feed, html .side-right .side-stack { border-top-color: var(--line); }
+html .trial-badge { color: var(--accent); background: none; padding: 0; }
+html .brand-block h1, html .wordmark { color: var(--brand); }
+html .activity-detail a, html .intro-links button:hover strong { color: var(--brand); }
