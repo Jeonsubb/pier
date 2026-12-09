@@ -1,0 +1,116 @@
+/* Product detail: overview lines, report rows, disclosures and group labels. */
+.anchor,
+#info-issuance {
+  scroll-margin-top: calc(108px + var(--safe-top));
+}
+#detail-tabs {
+  scroll-margin-top: calc(56px + var(--safe-top));
+}
+.group-label {
+  margin: 10px 6px -4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dim);
+}
+.glance-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 10px 11px 12px;
+  border-radius: 16px;
+  color: var(--dim);
+}
+.glance-row + .glance-row {
+  box-shadow: 0 -1px 0 var(--line);
+}
+.glance-row:hover {
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+.glance-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.glance-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.glance-row p {
+  margin-top: 1px;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.report-row {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 4px;
+  border-radius: 14px;
+}
+.report-nums {
+  display: grid;
+  grid-template-columns: 1.15fr 1.15fr 0.9fr;
+  gap: 8px;
+}
+.report-nums span {
+  display: block;
+  font-size: 12px;
+  color: var(--dim);
+}
+.report-nums b {
+  display: block;
+  margin-top: 1px;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.proof.slashed {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+}
+.disclosure {
+  padding: 0;
+}
+.disclosure summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 20px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  color: var(--ink);
+}
+.disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.disclosure summary svg {
+  color: var(--dim);
+  transition: transform 0.18s ease;
+}
+.disclosure[open] summary svg {
+  transform: rotate(180deg);
+}
+.disclosure-body {
+  padding: 0 20px 16px;
+}
+.more-button {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sub);
+  text-align: center;
+  border-top: 1px solid var(--line);
+}
+.list-key {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}

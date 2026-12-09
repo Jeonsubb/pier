@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { assetTypeName, compactWon, cycle, day, units, yieldText, won } from "../format";
+import { assetTypeName, compactWon, cycle, day, yieldText, won } from "../format";
 import { Asset, Stage, stageOf, stageOrder } from "../model";
 import { go, useStore } from "../store";
-import { Card, Chip, DemandBar, Hairline, LoadingOrError, Screen, StageChip, Thumb, TopBar, demandLabel, useNow } from "../ui";
+import { Card, Chip, Hairline, LoadingOrError, Screen, StageChip, Thumb, TopBar, demandLabel, useNow } from "../ui";
 
 const filters = ["전체", "청약 중", "운용 중", "태양광", "선박"] as const;
 type Filter = (typeof filters)[number];
@@ -40,10 +40,7 @@ export function Products() {
           </button>
         ))}
       </div>
-      <div className="row-between caption dim" style={{ padding: "6px 6px 0" }}>
-        <span>상품 {assets.length}개</span>
-        <span>청약 중인 상품부터</span>
-      </div>
+      <p className="caption dim" style={{ padding: "6px 6px 0" }}>상품 {assets.length}개</p>
       <Card pad={8}>
         {assets.length === 0 && <p className="label dim" style={{ padding: 12 }}>조건에 맞는 상품이 없어요.</p>}
         {assets.map((a, i) => (
@@ -79,16 +76,10 @@ function ProductRow({ asset, held, now }: { asset: Asset; held: number; now: num
           <>
             <p className="baseline-row" style={{ marginTop: 3 }}>
               <span className="figure-18 num" style={{ color: "var(--brand)" }}>{demandLabel(asset)}</span>
-              <span className="caption dim num">모집 {compactWon(asset.totalUnits * asset.unitPrice)}</span>
             </p>
-            <div className="baseline-row" style={{ marginTop: 6, alignItems: "center" }}>
-              <div style={{ width: 96 }}>
-                <DemandBar asset={asset} height={4} />
-              </div>
-              <span className="caption sub num nowrap">
-                {stage === "closing" ? "청약 마감, 배정 대기" : `${day(asset.offeringEnd)} 마감 · 최소 ${Math.round((asset.minUnits / Math.max(1, asset.totalUnits)) * 100)}%`}
-              </span>
-            </div>
+            <p className="caption sub num" style={{ marginTop: 4 }}>
+              {stage === "closing" ? "청약 마감, 배정 대기" : `${day(asset.offeringEnd)} 마감`} · 모집 {compactWon(asset.totalUnits * asset.unitPrice)}
+            </p>
           </>
         ) : stage === "issued" ? (
           <>
@@ -96,11 +87,11 @@ function ProductRow({ asset, held, now }: { asset: Asset; held: number; now: num
               <span className="figure-18 num" style={{ color: asset.annualYield == null ? "var(--dim)" : "var(--up)" }}>
                 {yieldText(asset.annualYield)}
               </span>
-              <span className="caption dim">{cycle(asset.assetType)}</span>
+              <span className="caption dim">연 환산 배당</span>
             </p>
             <p className="caption sub num" style={{ marginTop: 4 }}>
-              발행 {units(asset.unitsSold)}
-              {asset.listings.length > 0 && ` · 매도 호가 ${won(asset.listings[0].price)}`}
+              {cycle(asset.assetType)}
+              {asset.listings.length > 0 ? ` · 매도 호가 ${won(asset.listings[0].price)}` : ` · 1좌 ${won(asset.unitPrice)}`}
             </p>
           </>
         ) : stage === "redeemed" ? (
@@ -109,7 +100,7 @@ function ProductRow({ asset, held, now }: { asset: Asset; held: number; now: num
           </p>
         ) : stage === "draft" ? (
           <p className="caption sub num" style={{ marginTop: 5 }}>
-            발행 심사 중 · 모집 {compactWon(asset.totalUnits * asset.unitPrice)} · 서류 {asset.docs.length}건
+            발행 심사 중 · 모집 {compactWon(asset.totalUnits * asset.unitPrice)}
           </p>
         ) : (
           <p className="caption num" style={{ marginTop: 5, color: "var(--bad)" }}>

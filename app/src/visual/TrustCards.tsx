@@ -1,7 +1,7 @@
 // Operator reserve, trust history and reference carbon value of a product.
-import { bps, clock, compactWon, count, pct, won } from "../format";
+import { bps, clock, co2FactorText, co2Text, compactWon, count, metric, metricName, pct, won } from "../format";
 import { Icon } from "../icons";
-import { Asset } from "../model";
+import { Asset, myCo2Kg } from "../model";
 import { useStore } from "../store";
 import { Card, InfoRow } from "../ui";
 import { carbonOf, issuersOf, reserveOf, trustOf } from "./extras";
@@ -16,7 +16,7 @@ export function TrustCard({ asset }: { asset: Asset }) {
     <Card>
       <div className="row-between">
         <h3 className="heading">이 상품의 신뢰 이력</h3>
-        <span className="caption dim">체인 기록에서 계산</span>
+        <span className="caption dim">체인 기록으로 계산</span>
       </div>
       <div className="trust-big">
         <strong className="num">{share(t.passRate)}</strong>
@@ -87,8 +87,8 @@ export function ReserveCard({ asset }: { asset: Asset }) {
         <span className="caption dim">지금 묶여 있는 금액</span>
       </div>
       <p className="caption-13 dim prose-tight">
-        정산할 때마다 운용사 몫의 {bps(reserve.bps)}를 보증금으로 묶어 둬요. 부풀린 실적이 반려되면 이 보증금이 투자자 몫으로 넘어가고, 만기까지
-        문제가 없으면 운용사에게 돌아가요.
+        정산할 때마다 운용사 몫의 {bps(reserve.bps)}를 묶어 둬요. 부풀린 실적이 걸리면 부풀린 만큼 투자자에게 넘어가고, 남은 금액은 만기 뒤에
+        운용사에게 돌아가요.
       </p>
       {reserve.slashedTotal > 0 && <InfoRow label="투자자에게 넘어간 금액" value={won(reserve.slashedTotal)} color="var(--bad)" />}
       {reserve.releasedTotal > 0 && <InfoRow label="운용사에게 돌려준 금액" value={won(reserve.releasedTotal)} />}
@@ -134,6 +134,48 @@ export function CarbonValueCard({ asset }: { asset: Asset }) {
         <a className="link-brand small" href={carbon.source.startsWith("http") ? carbon.source : undefined} target="_blank" rel="noreferrer">
           {carbon.source.startsWith("http") ? "가격 출처" : carbon.source}
         </a>
+      )}
+    </Card>
+  );
+}
+
+/** Verified reduction and, below it, what that amount would be worth at a reference price. */
+export function CarbonCard({ asset, held }: { asset: Asset; held: number }) {
+  const carbon = carbonOf(asset);
+  return (
+    <Card>
+      <div className="row-between">
+        <div className="figure">
+          <span className="caption dim">검증된 탄소감축량</span>
+          <span className="amount-l num" style={{ color: "var(--good)" }}>{co2Text(asset.totalCo2Kg)}</span>
+        </div>
+        <span className="co2-icon">
+          <Icon name="leaf" size={22} stroke={2} />
+        </span>
+      </div>
+      <p className="caption-13 dim" style={{ marginTop: 6 }}>
+        정산까지 끝난 {metricName(asset.metricUnit)} {metric(asset.totalMetricVerified, asset.metricUnit)} × {co2FactorText(asset.co2Factor, asset.metricUnit)}
+      </p>
+      {held > 0 && <InfoRow label="내 보유분 몫" value={co2Text(myCo2Kg(asset, held))} />}
+      {carbon && carbon.tonnes > 0 && (
+        <>
+          <InfoRow label="탄소 가치 (참고)" value={won(Math.round(carbon.valueKrw))} bold />
+          <p className="caption-13 dim prose-tight" style={{ marginTop: 4 }}>
+            감축량에 참고 가격 {won(carbon.refPriceKrwPerT)}/t을 곱한 값이에요. 배당으로 지급되는 돈이 아니에요.
+          </p>
+          {carbon.source && (
+            <p className="caption dim" style={{ marginTop: 4 }}>
+              {carbon.refPriceLabel ? `${carbon.refPriceLabel} · ` : ""}출처:{" "}
+              {carbon.source.startsWith("http") ? (
+                <a className="link-dim-plain" href={carbon.source} target="_blank" rel="noreferrer">
+                  열기
+                </a>
+              ) : (
+                carbon.source
+              )}
+            </p>
+          )}
+        </>
       )}
     </Card>
   );

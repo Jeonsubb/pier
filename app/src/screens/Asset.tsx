@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { VerifyScene } from "../visual/VerifyScene";
 import { MoneyFlow } from "../visual/MoneyFlow";
-import { CarbonValueCard, ReserveCard, TrustCard } from "../visual/TrustCards";
+import { CarbonCard, ReserveCard, TrustCard } from "../visual/TrustCards";
+import { reportExtras, reserveOf, trustOf } from "../visual/extras";
+import "../detail.css";
 import { sha256Hex } from "../chain";
 import { BarChart } from "../charts";
 import {
   assetTypeName,
   bps,
   clock,
-  co2FactorText,
   co2Text,
   compactWon,
   count,
@@ -17,7 +18,6 @@ import {
   day,
   metric,
   metricAxis,
-  metricName,
   period,
   rangeText,
   shortHash,
@@ -25,7 +25,6 @@ import {
   units,
   untilText,
   fullDay,
-  waitText,
   won,
   yieldText,
 } from "../format";
@@ -62,12 +61,10 @@ import {
   InfoRow,
   LoadingOrError,
   PhotoLabel,
-  ProgressBar,
   Screen,
   Sheet,
   StatTile,
   StatusChip,
-  Steps,
   TopBar,
   demandLabel,
   stageText,
@@ -76,29 +73,36 @@ import {
 import { BuyFlow, ListingRow, OrderFlow, SellSheet, TransferSheet } from "./Order";
 
 const allSections = [
-  { key: "performance", label: "실적" },
-  { key: "payouts", label: "배당" },
-  { key: "verification", label: "검증" },
+  { key: "overview", label: "개요" },
+  { key: "reports", label: "실적·검증" },
   { key: "market", label: "매매" },
-  { key: "issuance", label: "발행" },
   { key: "info", label: "정보" },
 ] as const;
 type SectionKey = (typeof allSections)[number]["key"];
+type Jump = (key: SectionKey, anchor?: string) => void;
 
-/** Before issuance there is no performance to show, so only the issuance and the terms. */
+/** Links written for the former six tabs still land on the right place. */
+const formerTabs: Record<string, SectionKey> = {
+  performance: "reports",
+  verification: "reports",
+  payouts: "info",
+  issuance: "info",
+};
+const sectionNamed = (name?: string | null): SectionKey | null =>
+  name ? (allSections.find((s) => s.key === name)?.key ?? formerTabs[name] ?? null) : null;
+
+/** Before issuance there is no performance or trading, so only the offer and the terms. */
 const sectionsFor = (stage: Stage) =>
   stage === "issued"
     ? allSections
     : stage === "redeemed"
       ? allSections.filter((s) => s.key !== "market")
-      : allSections.filter((s) => s.key === "issuance" || s.key === "info");
+      : allSections.filter((s) => s.key === "overview" || s.key === "info");
 
 export function AssetScreen({ id, initial }: { id: number; initial?: string | null }) {
   const { state, asset: find, holding: findHolding } = useStore();
   const now = useNow();
-  const [chosen, setSection] = useState<SectionKey | null>(
-    (allSections.find((s) => s.key === initial)?.key as SectionKey) ?? null,
-  );
+  const [chosen, setSection] = useState<SectionKey | null>(sectionNamed(initial));
   const [scrolled, setScrolled] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [transferring, setTransferring] = useState(false);
@@ -133,6 +137,10 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
   const othersListings = asset.listings.filter((l) => l.seller !== me);
   const canSell = held > 0 && freeUnits(holding) > 0;
   const section: SectionKey = sections.some((s) => s.key === chosen) ? chosen! : sections[0].key;
+  const jump: Jump = (key, anchor) => {
+    setSection(key);
+    setTimeout(() => document.getElementById(anchor ?? "detail-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
 
   return (
     <div className="screen-stack">
@@ -154,7 +162,7 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
         </div>
         <div className="detail-body">
           <Summary asset={asset} held={held} stage={stage} now={now} />
-          <div className="section-tabs">
+          <div className="section-tabs" id="detail-tabs">
             {sections.map((s) => (
               <button
                 key={s.key}
@@ -166,9 +174,10 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
               </button>
             ))}
           </div>
-          {section === "performance" && <PerformanceSection asset={asset} />}
-          {section === "payouts" && <PayoutSection asset={asset} holding={holding} />}
-          {section === "verification" && <VerificationSection asset={asset} held={held} onSelect={setReportIndex} />}
+          {section === "overview" && (
+            <OverviewSection asset={asset} holding={holding} stage={stage} onJump={jump} onReport={setReportIndex} />
+          )}
+          {section === "reports" && <ReportsSection asset={asset} onSelect={setReportIndex} />}
           {section === "market" && (
             <MarketSection
               asset={asset}
@@ -178,8 +187,7 @@ export function AssetScreen({ id, initial }: { id: number; initial?: string | nu
               onTransfer={() => setTransferring(true)}
             />
           )}
-          {section === "issuance" && <IssuanceSection asset={asset} stage={stage} now={now} />}
-          {section === "info" && <InfoSection asset={asset} />}
+          {section === "info" && <InfoSection asset={asset} holding={holding} stage={stage} now={now} />}
         </div>
       </Screen>
       <div className="order-bar">
@@ -267,7 +275,6 @@ function Summary({ asset, held, stage, now }: { asset: AssetT; held: number; sta
     );
   }
   if (stage === "issued") {
-    const alloc = allocRatio(asset);
     return (
       <Card>
         {head}
@@ -285,20 +292,8 @@ function Summary({ asset, held, stage, now }: { asset: AssetT; held: number; sta
         <div className="tile-grid" style={{ marginTop: 16 }}>
           <StatTile label="1좌 가격" value={won(asset.unitPrice)} />
           <StatTile label="배당" value={cycle(asset.assetType)} />
-          <StatTile label="발행 금액" value={compactWon(asset.unitsSold * asset.unitPrice)} />
+          <StatTile label="만기" value={fullDay(asset.maturityAt)} />
           <StatTile label="내 보유" value={held > 0 ? units(held) : "없음"} />
-        </div>
-        <div style={{ marginTop: 12 }}>
-          <InfoRow label="발행일" value={asset.issuedAt ? day(asset.issuedAt) : "-"} />
-          <InfoRow
-            label="발행 수량"
-            value={`${count(asset.unitsSold)} / ${units(asset.totalUnits)}`}
-          />
-          <InfoRow
-            label="배정"
-            value={alloc == null ? "-" : alloc >= 1 ? "청약 전량 배정" : `안분배정 ${Math.round(alloc * 1000) / 10}%`}
-          />
-          <InfoRow label="만기" value={fullDay(asset.maturityAt)} />
         </div>
       </Card>
     );
@@ -392,156 +387,219 @@ const barColor = (status: number) =>
           ? "var(--bad)"
           : "color-mix(in srgb, var(--dim) 50%, transparent)";
 
-function PerformanceSection({ asset }: { asset: AssetT }) {
-  const [span, setSpan] = useState(14);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const points = span ? asset.reports.slice(-span) : asset.reports;
-  const selected = points.find((r) => String(r.index) === selectedKey) ?? points[points.length - 1];
-  const settled = settledReports(asset);
-  const stopped = asset.reports.filter(
-    (r) => wasCorrected(asset, r) || r.status === Status.flagged || r.status === Status.rejected,
-  ).length;
-  return (
-    <>
-      <Card>
-        <div className="row-between">
-          <span className="label dim">{selected ? period(selected.start, selected.end) : "실적"}</span>
-          <div className="segmented">
-            {spans.map((s) => (
-              <button key={s.label} className={span === s.count ? "on" : ""} onClick={() => setSpan(s.count)}>
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="amount-m num" style={{ marginTop: 2 }}>
-          {selected ? metric(selected.metric, asset.metricUnit) : "제출된 실적이 없어요"}
-        </p>
-        {selected && (
-          <div className="baseline-row" style={{ marginTop: 6, alignItems: "center" }}>
-            <StatusChip status={selected.status} />
-            {selected.reference > 0 && (
-              <span
-                className="caption num ellipsis"
-                style={{ color: selected.deviationBps > asset.toleranceBps ? "var(--warn)" : "var(--dim)" }}
-              >
-                기준 {metric(selected.reference, asset.metricUnit)} · {wasCorrected(asset, selected) ? "정정 전 편차" : "편차"}{" "}
-                {bps(selected.deviationBps)}
-              </span>
-            )}
-          </div>
-        )}
-        <div style={{ marginTop: 16 }}>
-          <BarChart
-            bars={points.map((r) => ({ key: String(r.index), value: r.metric, color: barColor(r.status), marker: r.reference }))}
-            axisLabel={(v) => metricAxis(v, asset.metricUnit)}
-            selected={selectedKey}
-            onSelect={setSelectedKey}
-          />
-        </div>
-        <div className="legend">
-          <span><i style={{ background: "var(--brand)" }} />보고된 실적</span>
-          <span><i className="legend-line" />검증 기준값</span>
-          <span><i style={{ background: "var(--warn)" }} />확인 필요</span>
-        </div>
-      </Card>
-      <Card>
-        <h3 className="heading" style={{ marginBottom: 8 }}>검증 요약</h3>
-        <InfoRow label={`검증을 통과한 누적 ${metricName(asset.metricUnit)}`} value={metric(asset.totalMetricVerified, asset.metricUnit)} bold />
-        <InfoRow label="제출된 실적" value={`${asset.reports.length}건`} />
-        <InfoRow label="정산 완료" value={`${settled.length}건`} />
-        <InfoRow label="기준값과 달라 멈췄던 실적" value={`${stopped}건`} color={stopped > 0 ? "var(--warn)" : undefined} />
-        <InfoRow label="허용 편차" value={bps(asset.toleranceBps)} />
-      </Card>
-    </>
-  );
-}
-
-// ----- payouts -----
-
-function PayoutSection({ asset, holding }: { asset: AssetT; holding?: Holding }) {
+function OverviewSection({
+  asset,
+  holding,
+  stage,
+  onJump,
+  onReport,
+}: {
+  asset: AssetT;
+  holding?: Holding;
+  stage: Stage;
+  onJump: Jump;
+  onReport: (index: number) => void;
+}) {
   const { act } = useStore();
-  const settled = settledReports(asset);
-  const recent = settled.slice(-20);
+  const issued = stage === "issued" || stage === "redeemed";
   const held = holding?.units ?? 0;
+  const trust = trustOf(asset);
+  const reserve = reserveOf(asset);
+  const stopped = trust.flagged + trust.rejected;
+  const others = asset.splits.map((p) => `${splitRoleName(p.role)} ${bps(p.bps)}`).join(" · ");
   return (
     <>
-      {holding && (holding.units > 0 || earned(holding) > 0) && (
+      {issued && holding && holding.claimable > 0 && (
         <Card>
           <div className="row-between">
             <div className="figure">
               <span className="caption dim">받을 배당</span>
-              <span className="amount-l num" style={{ color: holding.claimable > 0 ? "var(--up)" : "var(--ink)" }}>
-                {won(holding.claimable)}
-              </span>
+              <span className="amount-l num" style={{ color: "var(--up)" }}>{won(holding.claimable)}</span>
             </div>
-            <AsyncButton className="pill pill-brand" disabled={holding.claimable <= 0} onClick={() => act("claim", { assetId: asset.id })}>
+            <AsyncButton className="pill pill-brand" onClick={() => act("claim", { assetId: asset.id })}>
               받기
             </AsyncButton>
           </div>
-          <Hairline style={{ margin: "12px 0" }} />
-          <InfoRow label="지금까지 받은 배당" value={won(holding.claimed)} />
-          <InfoRow label="보유" value={units(holding.units)} />
         </Card>
       )}
-      <Card>
-        <h3 className="heading">1좌당 배당</h3>
-        {recent.length === 0 ? (
-          <p className="label dim" style={{ marginTop: 8 }}>아직 정산된 기간이 없어요.</p>
-        ) : (
-          <div style={{ marginTop: 12 }}>
-            <BarChart
-              height={130}
-              bars={recent.map((r) => ({ key: String(r.index), value: perUnit(asset, r), color: "color-mix(in srgb, var(--up) 85%, transparent)" }))}
-              axisLabel={(v) => `${v.toFixed(1)}원`}
-            />
-          </div>
+      {issued ? (
+        <RecentPerformance asset={asset} onReport={onReport} />
+      ) : (
+        <Card>
+          <h3 className="heading">청약은 이렇게 진행돼요</h3>
+          <ul className="plain-list">
+            <li>청약금은 마감까지 따로 보관되고, 수익권은 마감 뒤 배정될 때 발행돼요.</li>
+            <li>청약이 모집 수량({units(asset.totalUnits)})을 넘으면 청약 수량에 비례해 배정하고 남는 금액은 돌려드려요.</li>
+            <li>최소 모집({units(asset.minUnits)})에 못 미치면 발행하지 않고 전액 환불해요.</li>
+          </ul>
+        </Card>
+      )}
+      <Card pad={8}>
+        {issued && trust.reports > 0 && (
+          <GlanceRow
+            icon="seal"
+            title="검증 이력"
+            value={`통과율 ${trust.passRate == null ? "-" : `${Math.round(trust.passRate * 100)}%`}`}
+            note={stopped > 0 ? `실적 ${trust.reports}건 가운데 ${stopped}건이 기준값과 달라 멈췄어요` : `실적 ${trust.reports}건이 모두 한 번에 통과했어요`}
+            tone={stopped > 0 ? "warn" : undefined}
+            onClick={() => onJump("reports")}
+          />
         )}
-      </Card>
-      <Card pad={16}>
-        <div className="row-between" style={{ padding: "0 4px 4px" }}>
-          <h3 className="heading">배당 내역</h3>
-          {held > 0 && <span className="caption dim">내 배당은 현재 보유 기준</span>}
-        </div>
-        {[...settled].reverse().map((r) => (
-          <div key={r.index} className="payout-row">
-            <div>
-              <p className="row-title-15">{period(r.start, r.end)}</p>
-              <p className="caption dim num">투자자 몫 {won(r.investorAmount)}</p>
-            </div>
-            <div className="align-end">
-              <p className="row-title-15 num bold">1좌당 {perUnit(asset, r).toFixed(1)}원</p>
-              {held > 0 && <p className="caption num" style={{ color: "var(--up)" }}>+{won(Math.round(perUnit(asset, r) * held))}</p>}
-            </div>
-          </div>
-        ))}
+        {!issued && (
+          <GlanceRow
+            icon="seal"
+            title="실적 검증"
+            value={`검증기관 ${asset.verifiers.length}곳 중 ${asset.quorum}곳`}
+            note={`기준값과 ${bps(asset.toleranceBps)} 넘게 다르면 정산이 막혀요`}
+            onClick={() => onJump("info", "info-verify")}
+          />
+        )}
+        {reserve && (
+          <GlanceRow
+            icon="shield"
+            title="운용사 보증금"
+            value={won(reserve.balance)}
+            note={
+              reserve.slashedTotal > 0
+                ? `투자자에게 넘어간 금액 ${won(reserve.slashedTotal)}`
+                : "부풀린 실적이 걸리면 투자자에게 넘어가요"
+            }
+            tone={reserve.slashedTotal > 0 ? "bad" : undefined}
+            onClick={() => onJump("info", "info-reserve")}
+          />
+        )}
+        {issued && (
+          <GlanceRow
+            icon="leaf"
+            title="검증된 탄소감축"
+            value={co2Text(asset.totalCo2Kg)}
+            note={held > 0 ? `내 보유분 몫 ${co2Text(myCo2Kg(asset, held))}` : "정산까지 끝난 실적만 세요"}
+            onClick={() => onJump("info", "info-carbon")}
+          />
+        )}
+        <GlanceRow
+          icon="won"
+          title="수익 배분"
+          value={`투자자 ${bps(asset.investorShareBps)}`}
+          note={others || "나머지는 운용사 몫이에요"}
+          onClick={() => onJump("info", "info-split")}
+        />
+        <GlanceRow
+          icon="doc"
+          title="발행 서류"
+          value={`${asset.docs.length}건`}
+          note="원문을 받아 체인에 남은 해시와 맞춰 볼 수 있어요"
+          onClick={() => onJump("info", "info-docs")}
+        />
       </Card>
     </>
   );
 }
 
-// ----- verification -----
-
-function VerificationSection({ asset, held, onSelect }: { asset: AssetT; held: number; onSelect: (index: number) => void }) {
-  const list = [...asset.reports].reverse();
-  // The most telling recent check: a held report if there is one, else the latest checked.
-  const featured = list.find((r) => r.status === Status.flagged) ?? list.find((r) => r.reference > 0);
+/** One line of the overview: what it is, the number, and a second line of context. Opens the detail. */
+function GlanceRow({
+  icon,
+  title,
+  value,
+  note,
+  tone,
+  onClick,
+}: {
+  icon: Parameters<typeof Icon>[0]["name"];
+  title: string;
+  value: string;
+  note: string;
+  tone?: "warn" | "bad";
+  onClick: () => void;
+}) {
   return (
-    <>
-    {featured && (
-      <Card>
-        <div className="row-between" style={{ marginBottom: 10 }}>
-          <h3 className="heading">{period(featured.start, featured.end)} 대조 장면</h3>
-          <button className="link-dim" onClick={() => onSelect(featured.index)}>
-            자세히
+    <div className="glance-row tappable" role="button" tabIndex={0} onClick={onClick} onKeyDown={(e) => e.key === "Enter" && onClick()}>
+      <span className="rule-icon">
+        <Icon name={icon} size={17} stroke={2} />
+      </span>
+      <div className="grow min0">
+        <div className="row-between">
+          <span className="glance-title">{title}</span>
+          <strong className="num glance-value">{value}</strong>
+        </div>
+        <p className={`caption-13 ellipsis ${tone === "bad" ? "v-bad" : tone === "warn" ? "v-warn" : "dim"}`}>{note}</p>
+      </div>
+      <Icon name="chevronRight" size={15} stroke={2.2} />
+    </div>
+  );
+}
+
+function RecentPerformance({ asset, onReport }: { asset: AssetT; onReport: (index: number) => void }) {
+  const [span, setSpan] = useState(14);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const points = span ? asset.reports.slice(-span) : asset.reports;
+  const selected = points.find((r) => String(r.index) === selectedKey) ?? points[points.length - 1];
+  return (
+    <Card>
+      <div className="row-between">
+        <span className="label dim">{selected ? period(selected.start, selected.end) : "실적"}</span>
+        <div className="segmented">
+          {spans.map((s) => (
+            <button key={s.label} className={span === s.count ? "on" : ""} onClick={() => setSpan(s.count)}>
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="amount-m num" style={{ marginTop: 2 }}>
+        {selected ? metric(selected.metric, asset.metricUnit) : "제출된 실적이 없어요"}
+      </p>
+      {selected && (
+        <div className="baseline-row" style={{ marginTop: 6, alignItems: "center" }}>
+          <StatusChip status={selected.status} />
+          {selected.reference > 0 && (
+            <span
+              className="caption num ellipsis"
+              style={{ color: selected.deviationBps > asset.toleranceBps ? "var(--warn)" : "var(--dim)" }}
+            >
+              기준 {metric(selected.reference, asset.metricUnit)} · {wasCorrected(asset, selected) ? "정정 전 편차" : "편차"}{" "}
+              {bps(selected.deviationBps)}
+            </span>
+          )}
+        </div>
+      )}
+      <div style={{ marginTop: 16 }}>
+        <BarChart
+          bars={points.map((r) => ({ key: String(r.index), value: r.metric, color: barColor(r.status), marker: r.reference }))}
+          axisLabel={(v) => metricAxis(v, asset.metricUnit)}
+          selected={selectedKey}
+          onSelect={setSelectedKey}
+        />
+      </div>
+      <div className="row-between" style={{ marginTop: 4 }}>
+        <div className="legend" style={{ marginTop: 0 }}>
+          <span><i style={{ background: "var(--brand)" }} />보고값</span>
+          <span><i className="legend-line" />기준값</span>
+          <span><i style={{ background: "var(--warn)" }} />확인 필요</span>
+        </div>
+        {selected && (
+          <button className="link-dim nowrap" data-testid="open-scene" onClick={() => onReport(selected.index)}>
+            대조 보기
             <Icon name="chevronRight" size={13} stroke={2.4} />
           </button>
-        </div>
-        <VerifyScene asset={asset} report={featured} compact />
-      </Card>
-    )}
-    <Card>
-      <h3 className="heading" style={{ marginBottom: 6 }}>실적을 받는 규칙</h3>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// ----- reports and verification -----
+
+function HowVerified({ asset }: { asset: AssetT }) {
+  const basis =
+    asset.assetType === 0
+      ? "계량기 발전량을 그대로 믿지 않아요. 검증기관이 그날 현장의 일사량으로 기대 발전량을 따로 계산해 대조해요."
+      : asset.assetType === 1
+        ? "선박이 보고한 절감량을 그대로 믿지 않아요. 검증기관이 항차의 거리와 속력으로 기준 소모량을 다시 계산해 대조해요."
+        : "제출된 실적을 검증기관이 독립 자료와 대조해요.";
+  return (
+    <>
+      <p className="caption-13 dim prose-tight" style={{ margin: "2px 0 4px" }}>{basis}</p>
       <div className="rule-row">
         <span className="rule-icon"><Icon name="key" size={17} stroke={2} /></span>
         <div className="grow min0">
@@ -563,67 +621,146 @@ function VerificationSection({ asset, held, onSelect }: { asset: AssetT; held: n
           <p>보고값이 기준값과 이보다 크게 다르면 정산이 자동으로 막혀요.</p>
         </div>
       </div>
-    </Card>
-    <Card>
-      <div className="row-between">
-        <div className="figure">
-          <span className="caption dim">검증된 탄소감축량</span>
-          <span className="amount-l num" style={{ color: "var(--good)" }}>{co2Text(asset.totalCo2Kg)}</span>
+    </>
+  );
+}
+
+function ReportsSection({ asset, onSelect }: { asset: AssetT; onSelect: (index: number) => void }) {
+  const [all, setAll] = useState(false);
+  const every = [...asset.reports].reverse();
+  const list = all ? every : every.slice(0, 8);
+  return (
+    <>
+      <TrustCard asset={asset} />
+      <details className="card disclosure">
+        <summary>
+          어떻게 검증하나요
+          <Icon name="chevronDown" size={16} stroke={2.2} />
+        </summary>
+        <div className="disclosure-body">
+          <HowVerified asset={asset} />
         </div>
-        <span className="co2-icon">
-          <Icon name="leaf" size={22} stroke={2} />
-        </span>
-      </div>
-      <p className="caption-13 dim" style={{ marginTop: 6 }}>
-        정산까지 끝난 {metricName(asset.metricUnit)} {metric(asset.totalMetricVerified, asset.metricUnit)} × {co2FactorText(asset.co2Factor, asset.metricUnit)}
-      </p>
-      {held > 0 && (
-        <InfoRow label="내 보유분 몫" value={co2Text(myCo2Kg(asset, held))} />
-      )}
-    </Card>
-    <CarbonValueCard asset={asset} />
-    <TrustCard asset={asset} />
-    <Card pad={16}>
-      {list.length === 0 && <p className="label dim">아직 제출된 실적이 없어요.</p>}
-      {list.map((r, i) => (
-        <div key={r.index}>
-          <div className="verify-row tappable" role="button" tabIndex={0} onClick={() => onSelect(r.index)} onKeyDown={(e) => e.key === "Enter" && onSelect(r.index)}>
-            <div className="row-between">
-              <span className="row-title">{period(r.start, r.end)}</span>
-              <StatusChip status={r.status} />
-            </div>
-            <p className="caption-13 dim num ellipsis">
-              보고 {metric(r.metric, asset.metricUnit)}
-              {r.reference > 0 && (
-                <>
-                  {" "}· 기준 {metric(r.reference, asset.metricUnit)}{" "}
-                  <span style={{ color: r.deviationBps > asset.toleranceBps ? "var(--warn)" : undefined }}>
-                    · {wasCorrected(asset, r) ? "정정 전 편차" : "편차"} {bps(r.deviationBps)}
-                  </span>
-                </>
-              )}
-            </p>
-            <Steps report={r} />
-            <div className="proof-row">
-              <span className={`proof ${r.meterSigned ? "ok" : ""}`}>
-                <Icon name="key" size={12} stroke={2.4} />
-                {r.meterSigned ? "계량기 서명 확인" : "서명 기록 없음"}
-              </span>
-              <span
-                className={`proof ${(r.attestations?.length ?? 0) >= asset.quorum ? "ok" : ""}`}
-                title={(r.attestations ?? []).map((a) => `${a.verifier} ${metric(a.reference, asset.metricUnit)}`).join(" · ") || "아직 대조 전"}
+      </details>
+      <Card pad={16}>
+        <div className="row-between" style={{ padding: "0 4px 2px" }}>
+          <h3 className="heading">기간별 실적</h3>
+          <span className="caption dim">누르면 대조 장면이 열려요</span>
+        </div>
+        {list.length === 0 && <p className="label dim" style={{ padding: "8px 4px" }}>아직 제출된 실적이 없어요.</p>}
+        {list.map((r, i) => {
+          const over = r.deviationBps > asset.toleranceBps;
+          const attested = r.attestations?.length ?? 0;
+          const extra = reportExtras(r);
+          return (
+            <div key={r.index}>
+              <div
+                className="report-row tappable"
+                role="button"
+                tabIndex={0}
+                data-testid={`report-row-${r.index}`}
+                onClick={() => onSelect(r.index)}
+                onKeyDown={(e) => e.key === "Enter" && onSelect(r.index)}
               >
-                <Icon name="seal" size={12} stroke={2.2} />
-                검증기관 {attestedText(asset, r)} 확인
-                {(r.attestations?.length ?? 0) > 0 && <small> · {(r.attestations ?? []).map((a) => a.verifier.replace("검증기관 ", "")).join("·")}</small>}
-              </span>
+                <div className="row-between">
+                  <span className="row-title">{period(r.start, r.end)}</span>
+                  <StatusChip status={r.status} />
+                </div>
+                <div className="report-nums num">
+                  <div>
+                    <span>보고값</span>
+                    <b>{metric(r.metric, asset.metricUnit)}</b>
+                  </div>
+                  <div>
+                    <span>기준값</span>
+                    <b>{r.reference > 0 ? metric(r.reference, asset.metricUnit) : "대조 전"}</b>
+                  </div>
+                  <div>
+                    <span>{wasCorrected(asset, r) ? "정정 전 편차" : "편차"}</span>
+                    <b className={over ? "v-warn" : ""}>{r.reference > 0 ? bps(r.deviationBps) : "-"}</b>
+                  </div>
+                </div>
+                <div className="proof-row">
+                  <span className={`proof ${r.meterSigned ? "ok" : ""}`}>
+                    <Icon name="key" size={12} stroke={2.4} />
+                    {r.meterSigned ? "계량기 서명" : "서명 기록 없음"}
+                  </span>
+                  <span
+                    className={`proof ${attested >= asset.quorum ? "ok" : ""}`}
+                    title={(r.attestations ?? []).map((a) => `${a.verifier} ${metric(a.reference, asset.metricUnit)}`).join(" · ") || "아직 대조 전"}
+                  >
+                    <Icon name="seal" size={12} stroke={2.2} />
+                    검증기관 {attestedText(asset, r)}
+                  </span>
+                  {extra.slashed && (
+                    <span className="proof slashed">
+                      <Icon name="shield" size={12} stroke={2.2} />
+                      보증금 {extra.slashAmount != null ? won(extra.slashAmount) : ""} 투자자에게
+                    </span>
+                  )}
+                </div>
+              </div>
+              {i < list.length - 1 && <Hairline />}
             </div>
+          );
+        })}
+        {every.length > 8 && (
+          <button className="more-button" data-testid="reports-more" onClick={() => setAll(!all)}>
+            {all ? "접기" : `전체 ${every.length}건 보기`}
+          </button>
+        )}
+      </Card>
+    </>
+  );
+}
+
+// ----- payouts -----
+
+function PayoutHistory({ asset, holding }: { asset: AssetT; holding?: Holding }) {
+  const [all, setAll] = useState(false);
+  const settled = settledReports(asset);
+  const held = holding?.units ?? 0;
+  const rows = [...settled].reverse();
+  const shown = all ? rows : rows.slice(0, 5);
+  return (
+    <Card pad={16}>
+      <div className="row-between" style={{ padding: "0 4px 4px" }}>
+        <h3 className="heading">배당 내역</h3>
+        {holding && earned(holding) > 0 ? (
+          <span className="caption dim num">받은 배당 {won(holding.claimed)}</span>
+        ) : (
+          <span className="caption dim">정산 {settled.length}건</span>
+        )}
+      </div>
+      {settled.length === 0 ? (
+        <p className="label dim" style={{ padding: "8px 4px" }}>아직 정산된 기간이 없어요.</p>
+      ) : (
+        <div style={{ margin: "8px 4px 6px" }}>
+          <BarChart
+            height={110}
+            bars={settled.slice(-20).map((r) => ({ key: String(r.index), value: perUnit(asset, r), color: "color-mix(in srgb, var(--up) 85%, transparent)" }))}
+            axisLabel={(v) => `${v.toFixed(1)}원`}
+          />
+        </div>
+      )}
+      {shown.map((r) => (
+        <div key={r.index} className="payout-row">
+          <div>
+            <p className="row-title-15">{period(r.start, r.end)}</p>
+            <p className="caption dim num">투자자 몫 {won(r.investorAmount)}</p>
           </div>
-          {i < list.length - 1 && <Hairline />}
+          <div className="align-end">
+            <p className="row-title-15 num bold">1좌당 {perUnit(asset, r).toFixed(1)}원</p>
+            {held > 0 && <p className="caption num" style={{ color: "var(--up)" }}>+{won(Math.round(perUnit(asset, r) * held))}</p>}
+          </div>
         </div>
       ))}
+      {rows.length > 5 && (
+        <button className="more-button" onClick={() => setAll(!all)}>
+          {all ? "접기" : `전체 ${rows.length}건 보기`}
+        </button>
+      )}
+      {held > 0 && shown.length > 0 && <p className="caption dim" style={{ padding: "6px 4px 0" }}>내 배당은 지금 보유한 좌수로 계산한 값이에요.</p>}
     </Card>
-    </>
   );
 }
 
@@ -705,14 +842,19 @@ function MarketSection({
           </div>
         </Card>
       )}
-      <Card>
-        <h3 className="heading">매매는 이렇게 이뤄져요</h3>
-        <ul className="plain-list">
-          <li>대금과 수익권이 한 거래에서 함께 이동해요. 하나라도 실패하면 둘 다 취소돼요.</li>
-          <li>사는 사람의 보유 자격과 일반투자자 1인당 한도({units(asset.retailCapUnits)})를 프로그램이 확인해요.</li>
-          <li>주문에 건 수량과 처분제한이 걸린 수량은 다른 곳으로 옮길 수 없어요.</li>
-        </ul>
-      </Card>
+      <details className="card disclosure">
+        <summary>
+          매매는 어떻게 이뤄지나요
+          <Icon name="chevronDown" size={16} stroke={2.2} />
+        </summary>
+        <div className="disclosure-body">
+          <ul className="plain-list" style={{ marginTop: 0 }}>
+            <li>대금과 수익권이 한 거래에서 함께 이동해요. 하나라도 실패하면 둘 다 취소돼요.</li>
+            <li>사는 사람의 보유 자격과 일반투자자 1인당 한도({units(asset.retailCapUnits)})를 프로그램이 확인해요.</li>
+            <li>주문에 건 수량과 처분제한이 걸린 수량은 다른 곳으로 옮길 수 없어요.</li>
+          </ul>
+        </div>
+      </details>
     </>
   );
 }
@@ -721,7 +863,7 @@ function MarketSection({
 
 type StepState = "done" | "now" | "todo" | "stop";
 
-function IssuanceSection({ asset, stage, now }: { asset: AssetT; stage: Stage; now: number }) {
+function IssuanceCards({ asset, stage }: { asset: AssetT; stage: Stage }) {
   const alloc = allocRatio(asset);
   const settledCount = settledReports(asset).length;
   const steps: { title: string; detail: string; state: StepState }[] = [
@@ -793,14 +935,10 @@ function IssuanceSection({ asset, stage, now }: { asset: AssetT; stage: Stage; n
             </li>
           ))}
         </ol>
-        {stage === "offering" && (
-          <p className="caption-13 dim prose-tight" style={{ marginTop: 6 }}>
-            청약금은 마감까지 따로 보관돼요. 청약이 모집 수량을 넘으면 비율대로 나눠 배정하고 남는 금액은 돌려드려요. 최소 모집에
-            못 미치면 발행하지 않고 전액 환불합니다.
-          </p>
-        )}
       </Card>
-      <DocumentsCard asset={asset} />
+      <div id="info-docs" className="anchor">
+        <DocumentsCard asset={asset} />
+      </div>
       <Card>
         <h3 className="heading" style={{ marginBottom: 6 }}>총량 대사</h3>
         {stage === "issued" || stage === "redeemed" ? (
@@ -825,8 +963,8 @@ function IssuanceSection({ asset, stage, now }: { asset: AssetT; stage: Stage; n
           <InfoRow label="보관 중인 청약금" value={won(asset.escrow)} />
         )}
         <p className="caption-13 dim prose-tight" style={{ marginTop: 8 }}>
-          수익권 토큰은 배정 때만 만들어지고 발행 한도를 넘을 수 없어요. 전자등록기관이 토큰 수량과 장부의 발행 수량이 같은지
-          확인하고 그 결과를 체인에 남깁니다.
+          수익권은 배정 때만 만들어지고 발행 한도를 넘을 수 없어요. 전자등록기관이 토큰 수량과 장부의 발행 수량이 같은지
+          확인해 체인에 남겨요.
         </p>
       </Card>
     </>
@@ -855,7 +993,7 @@ function DocumentsCard({ asset }: { asset: AssetT }) {
       <div style={{ padding: "0 4px 4px" }}>
         <h3 className="heading">제출 서류</h3>
         <p className="caption-13 dim" style={{ marginTop: 4 }}>
-          원문은 체인 밖에 두고 해시만 기록해요. 원문을 받아 해시를 다시 계산하면 바뀐 곳이 없는지 바로 확인할 수 있어요.
+          원문 대조를 누르면 파일을 받아 해시를 다시 계산하고, 체인에 남은 값과 같은지 보여 줘요.
         </p>
       </div>
       {asset.docs.length === 0 && <p className="label dim" style={{ padding: "8px 4px" }}>제출된 서류가 없어요.</p>}
@@ -878,7 +1016,7 @@ function DocumentsCard({ asset }: { asset: AssetT }) {
               </div>
               <div className="doc-actions">
                 {!doc.uri ? (
-                  <Chip text="원문 없음(데모)" />
+                  <Chip text="원문 미등록" />
                 ) : check.state === "match" ? (
                   <Chip text="일치" tone="good" />
                 ) : check.state === "mismatch" ? (
@@ -907,7 +1045,10 @@ function DocumentsCard({ asset }: { asset: AssetT }) {
 
 // ----- info -----
 
-function InfoSection({ asset }: { asset: AssetT }) {
+function InfoSection({ asset, holding, stage }: { asset: AssetT; holding?: Holding; stage: Stage; now: number }) {
+  const issued = stage === "issued" || stage === "redeemed";
+  const held = holding?.units ?? 0;
+  const alloc = allocRatio(asset);
   const tones = [
     "color-mix(in srgb, var(--brand) 50%, transparent)",
     "color-mix(in srgb, var(--brand) 28%, transparent)",
@@ -917,52 +1058,78 @@ function InfoSection({ asset }: { asset: AssetT }) {
     { name: "투자자", bps: asset.investorShareBps, color: "var(--brand)" },
     ...asset.splits.map((s, i) => ({ name: splitRoleName(s.role), bps: s.bps, color: tones[i] ?? tones[2] })),
   ];
-  const rule = ` 편차가 ${bps(asset.toleranceBps)}를 넘으면 정산이 자동으로 막혀요.`;
-  const explanation =
-    asset.assetType === 0
-      ? "계량기 발전량을 그대로 믿지 않아요. 검증기관이 그날 현장의 일사량으로 기대 발전량을 따로 계산해서 대조합니다." + rule
-      : asset.assetType === 1
-        ? "선박이 보고한 절감량을 그대로 믿지 않아요. 검증기관이 항차의 거리와 속력으로 기준 소모량을 다시 계산해서 대조합니다." + rule
-        : "제출된 실적을 검증기관이 독립 자료와 대조합니다." + rule;
   return (
     <>
+      <p className="group-label" id="info-issuance">발행</p>
+      <IssuanceCards asset={asset} stage={stage} />
+
+      <p className="group-label">수익과 배당</p>
+      <div id="info-split" className="anchor">
+        <Card>
+          <h3 className="heading">수익을 나누는 방식</h3>
+          <div className="split-bar">
+            {parts.map((p, i) => (
+              <i key={i} style={{ flex: p.bps, background: p.color }} />
+            ))}
+          </div>
+          <div className="split-legend">
+            {parts.map((p, i) => (
+              <span key={i}>
+                <i style={{ background: p.color }} />
+                {p.name} {bps(p.bps)}
+              </span>
+            ))}
+          </div>
+          <p className="caption-13 dim" style={{ marginTop: 10 }}>
+            검증을 통과한 기간의 수익만 들어와 이 비율대로 나뉘고, 투자자 몫은 보유 좌수에 비례해 쌓여요.
+          </p>
+        </Card>
+      </div>
+      <div id="info-reserve" className="anchor">
+        <ReserveCard asset={asset} />
+      </div>
+      {issued && <PayoutHistory asset={asset} holding={holding} />}
+
+      {issued ? (
+        <>
+          <p className="group-label">탄소</p>
+          <div id="info-carbon" className="anchor">
+            <CarbonCard asset={asset} held={held} />
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="group-label">실적 검증</p>
+          <div id="info-verify" className="anchor">
+            <Card>
+              <h3 className="heading" style={{ marginBottom: 4 }}>실적이 통과하는 조건</h3>
+              <HowVerified asset={asset} />
+            </Card>
+          </div>
+        </>
+      )}
+
+      <p className="group-label">상품 정보</p>
       <Card>
-        <h3 className="heading">수익을 나누는 방식</h3>
-        <div className="split-bar">
-          {parts.map((p, i) => (
-            <i key={i} style={{ flex: p.bps, background: p.color }} />
-          ))}
-        </div>
-        <div className="split-legend">
-          {parts.map((p, i) => (
-            <span key={i}>
-              <i style={{ background: p.color }} />
-              {p.name} {bps(p.bps)}
-            </span>
-          ))}
-        </div>
-        <p className="caption-13 dim" style={{ marginTop: 10 }}>
-          검증을 통과한 기간의 수익만 들어오고 위 비율대로 바로 나뉘어요. 투자자 몫은 보유 좌수에 비례해 쌓입니다.
-        </p>
-      </Card>
-      <ReserveCard asset={asset} />
-      <Card>
-        <h3 className="heading">실적을 믿는 근거</h3>
-        <p className="prose" style={{ marginTop: 8 }}>{explanation}</p>
-      </Card>
-      <Card>
-        <h3 className="heading" style={{ marginBottom: 6 }}>발행 정보</h3>
+        <InfoRow label="발행인" value={asset.issuer} />
+        <InfoRow label="1좌 가격" value={won(asset.unitPrice)} />
         <InfoRow label="발행 한도" value={units(asset.totalUnits)} />
-        <InfoRow label="발행된 좌수" value={units(asset.unitsSold)} />
+        {issued && <InfoRow label="발행된 좌수" value={units(asset.unitsSold)} />}
+        {issued && (
+          <InfoRow
+            label="배정"
+            value={alloc == null ? "-" : alloc >= 1 ? "청약 전량 배정" : `안분배정 ${Math.round(alloc * 1000) / 10}%`}
+          />
+        )}
         <InfoRow label="최소 모집" value={units(asset.minUnits)} />
         <InfoRow label="일반투자자 1인당 한도" value={asset.retailCapUnits > 0 ? units(asset.retailCapUnits) : "없음"} />
-        <InfoRow label="누적 정산 수익" value={won(asset.totalRevenueSettled)} />
-        <InfoRow label="발행인" value={asset.issuer} />
-        <InfoRow label="검증기관" value={`${asset.verifiers.join(", ")} 중 ${asset.quorum}곳 확인`} />
-        <InfoRow label="계량기 키" value={<span className="mono">{shortWallet(asset.meter)}</span>} />
+        {issued && <InfoRow label="발행일" value={asset.issuedAt ? day(asset.issuedAt) : "-"} />}
         <InfoRow label="만기" value={fullDay(asset.maturityAt)} />
+        <InfoRow label="배당 주기" value={cycle(asset.assetType)} />
+        {issued && <InfoRow label="누적 정산 수익" value={won(asset.totalRevenueSettled)} />}
+        <InfoRow label="검증기관" value={`${asset.verifiers.join(", ")} 중 ${asset.quorum}곳`} />
+        <InfoRow label="계량기 키" value={<span className="mono">{shortWallet(asset.meter)}</span>} />
         <InfoRow label="수익권 토큰" value="Token-2022 · 계좌 기본 동결" />
-        <InfoRow label="제출 서류" value={`${asset.docs.length}건 (발행 탭에서 대조)`} />
         <a className="link-brand" href={asset.explorer} target="_blank" rel="noreferrer" style={{ marginTop: 8 }}>
           솔라나에 기록된 내용 보기 <Icon name="arrowUpRight" size={14} stroke={2.4} />
         </a>
@@ -1035,7 +1202,7 @@ function ReportSheet({ asset, index, onClose }: { asset: AssetT; index: number; 
           <h3 className="heading" style={{ marginTop: 18 }}>근거 자료</h3>
           <div className="link-list">
             {report.dataUri.startsWith("sim:") ? (
-              <p className="label dim">데모에서 만든 모의 자료라 원본 파일은 없고 해시만 기록됐어요.</p>
+              <p className="label dim">이 실적은 원본 파일 없이 해시만 기록됐어요.</p>
             ) : dataLink ? (
               <a href={dataLink} target="_blank" rel="noreferrer">보고 원본 파일</a>
             ) : null}

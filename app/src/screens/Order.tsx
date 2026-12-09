@@ -12,6 +12,26 @@ const LIMIT = 9_999_999;
  * Subscribing, the way a broker app takes an order:
  * enter a quantity on a keypad, confirm, then see the result.
  */
+/** What the investor can do after a refusal, read from the reason. */
+function nextStep(reason?: string): string {
+  const r = reason ?? "";
+  if (/승인/.test(r)) return "보유 승인을 받은 계좌로 바꾸거나 본인확인을 마친 뒤 다시 시도해 주세요.";
+  if (/한도/.test(r)) return "수량을 한도 안으로 줄여 다시 시도해 주세요.";
+  if (/예치금|잔액|부족/.test(r)) return "예치금을 채운 뒤 다시 시도해 주세요.";
+  if (/기간|마감/.test(r)) return "청약 기간을 확인해 주세요.";
+  if (/가격|주문/.test(r)) return "호가를 새로 확인한 뒤 다시 시도해 주세요.";
+  return "잠시 뒤 다시 시도해 주세요.";
+}
+
+function Sending() {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+      <Spinner light />
+      솔라나에 기록하는 중
+    </span>
+  );
+}
+
 export function OrderFlow({ asset: initial, onClose }: { asset: Asset; onClose: () => void }) {
   const { state, asset: find, holding, request, act } = useStore();
   const [step, setStep] = useState<"quantity" | "confirm" | "done">("quantity");
@@ -162,20 +182,16 @@ export function OrderFlow({ asset: initial, onClose }: { asset: Asset; onClose: 
             <InfoRow label="마감·배정" value={dateTime(live.offeringEnd)} />
           </div>
           <ul className="order-notes">
-            <li>청약금은 마감({dateTime(live.offeringEnd)})까지 따로 보관돼요.</li>
+            <li>청약금은 마감까지 따로 보관되고, 수익권은 마감 뒤 배정돼요.</li>
             <li>
               {oversubscribed
-                ? `지금 청약이 모집 수량(${unitsText(live.totalUnits)})을 넘었어요. 마감 때 비율대로 나눠 배정하고 차액은 돌려드려요.`
-                : "청약이 모집 수량을 넘으면 비율대로 나눠 배정하고 차액은 돌려드려요."}
+                ? `지금 청약이 모집 수량(${unitsText(live.totalUnits)})을 넘었어요. 비율대로 배정하고 차액은 돌려드려요.`
+                : `모집 수량을 넘으면 비율대로 배정하고 차액을, 최소 모집(${unitsText(live.minUnits)})에 못 미치면 전액을 돌려드려요.`}
             </li>
-            <li>최소 모집({unitsText(live.minUnits)})에 못 미치면 발행이 취소되고 전액 환불돼요.</li>
           </ul>
-          <p className="caption dim prose-tight" style={{ marginTop: 10 }}>
-            배정된 수익권은 보유 승인을 받은 계좌끼리만 옮길 수 있습니다.
-          </p>
           <div className="grow" />
           <button className="fill-button" data-testid="order-confirm" disabled={submitting} onClick={submit}>
-            {submitting ? <Spinner light /> : `${won(cost)} 청약하기`}
+            {submitting ? <Sending /> : `${won(cost)} 청약하기`}
           </button>
         </div>
       )}
@@ -194,7 +210,7 @@ export function OrderFlow({ asset: initial, onClose }: { asset: Asset; onClose: 
                 <br />
                 {unitsText(units)} · {won(cost)}
                 <br />
-                <span className="result-sub">배정 예정 {dateTime(live.offeringEnd)}</span>
+                <span className="result-sub">{dateTime(live.offeringEnd)}에 마감하고 배정해요. 결과는 내 자산의 청약 내역에서 볼 수 있어요.</span>
               </>
             ) : (
               result.error
@@ -205,7 +221,11 @@ export function OrderFlow({ asset: initial, onClose }: { asset: Asset; onClose: 
               솔라나 기록 보기 <Icon name="arrowUpRight" size={14} stroke={2.4} />
             </a>
           )}
-          {!result.ok && <p className="caption-13 dim" style={{ marginTop: 10 }}>거부된 주문은 결제되지 않아요.</p>}
+          {!result.ok && (
+            <p className="caption-13 dim prose-tight" style={{ marginTop: 10, textAlign: "center" }}>
+              청약금은 빠져나가지 않았어요. {nextStep(result.error)}
+            </p>
+          )}
           <div className="grow" />
           <div className="grow" />
           <button className={`fill-button ${result.ok ? "" : "ink"}`} data-testid="order-done" onClick={onClose}>
@@ -510,12 +530,11 @@ export function BuyFlow({ asset: initial, seller, onClose }: { asset: Asset; sel
           </div>
           <ul className="order-notes">
             <li>대금과 수익권이 한 거래에서 함께 이동해요. 하나라도 실패하면 둘 다 취소돼요.</li>
-            <li>프로그램이 내 보유 자격과 1인당 한도를 확인한 뒤에만 체결돼요.</li>
-            <li>산 수익권에는 지금부터 정산되는 배당이 쌓여요. 이전 배당은 파는 사람 몫이에요.</li>
+            <li>지금부터 정산되는 배당이 내 몫으로 쌓여요.</li>
           </ul>
           <div className="grow" />
           <button className="fill-button" data-testid="buy-confirm" disabled={submitting} onClick={submit}>
-            {submitting ? <Spinner light /> : `${won(cost)} 사기`}
+            {submitting ? <Sending /> : `${won(cost)} 사기`}
           </button>
         </div>
       )}
@@ -545,7 +564,11 @@ export function BuyFlow({ asset: initial, seller, onClose }: { asset: Asset; sel
               솔라나 기록 보기 <Icon name="arrowUpRight" size={14} stroke={2.4} />
             </a>
           )}
-          {!result.ok && <p className="caption-13 dim" style={{ marginTop: 10 }}>대금도 수익권도 움직이지 않았어요.</p>}
+          {!result.ok && (
+            <p className="caption-13 dim prose-tight" style={{ marginTop: 10, textAlign: "center" }}>
+              대금도 수익권도 움직이지 않았어요. {nextStep(result.error)}
+            </p>
+          )}
           <div className="grow" />
           <div className="grow" />
           <button className={`fill-button ${result.ok ? "" : "ink"}`} data-testid="buy-done" onClick={onClose}>

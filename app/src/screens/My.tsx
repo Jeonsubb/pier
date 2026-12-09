@@ -77,7 +77,7 @@ export function My() {
         </div>
         {p.pendingSubscriptions > 0 && (
           <div style={{ marginTop: 8 }}>
-            <InfoRow label="청약 대기금 (마감 후 배정, 남으면 환불)" value={won(p.pendingSubscriptions)} />
+            <InfoRow label="청약 대기금" value={won(p.pendingSubscriptions)} />
           </div>
         )}
       </Card>
@@ -120,10 +120,19 @@ export function My() {
           </button>
         </Card>
       )}
-      {held.map((h) => {
-        const asset = state.assets.find((a) => a.id === h.assetId);
-        return asset ? <HoldingCard key={h.assetId} asset={asset} holding={h} /> : null;
-      })}
+      {held.length > 0 && (
+        <Card pad={16}>
+          {held.map((h, i) => {
+            const asset = state.assets.find((a) => a.id === h.assetId);
+            return asset ? (
+              <div key={h.assetId}>
+                <HoldingItem asset={asset} holding={h} />
+                {i < held.length - 1 && <Hairline style={{ marginLeft: 56 }} />}
+              </div>
+            ) : null;
+          })}
+        </Card>
+      )}
       {myOrders.length > 0 && (
         <>
           <SectionHeader title="내 매도 주문" />
@@ -166,29 +175,16 @@ export function My() {
   );
 }
 
-function HoldingCard({ asset, holding }: { asset: Asset; holding: Holding }) {
-  const { act } = useStore();
-  const invested = holding.units * asset.unitPrice;
+/** One holding: the row everyone knows from the home screen, plus one line of what it has paid. */
+function HoldingItem({ asset, holding }: { asset: Asset; holding: Holding }) {
   return (
-    <Card pad={16}>
+    <div>
       <HoldingRow asset={asset} holding={holding} onClick={() => go(`/asset/${asset.id}`)} />
-      <div className="tile-row" style={{ marginTop: 8 }}>
-        <StatTile label="배당수익률" value={yieldText(asset.annualYield)} color={asset.annualYield == null ? "var(--dim)" : "var(--up)"} />
-        <StatTile label="누적 배당" value={won(earned(holding))} />
-        <StatTile label="수익률" value={invested > 0 ? pct(earned(holding) / invested, 2) : "0%"} />
-      </div>
-      <div className="row-between" style={{ padding: "12px 4px 0" }}>
-        <span className="baseline-row">
-          <span className="label dim">받을 배당</span>
-          <strong className="num" style={{ fontSize: 15, color: holding.claimable > 0 ? "var(--up)" : "var(--ink)" }}>
-            {won(holding.claimable)}
-          </strong>
-        </span>
-        <AsyncButton disabled={holding.claimable <= 0} onClick={() => act("claim", { assetId: asset.id })}>
-          받기
-        </AsyncButton>
-      </div>
-    </Card>
+      <p className="caption dim num" style={{ padding: "0 4px 10px 56px", marginTop: -4 }}>
+        배당수익률 {yieldText(asset.annualYield)}
+        {holding.claimable > 0 && <span style={{ color: "var(--up)" }}> · 받을 배당 {won(holding.claimable)}</span>}
+      </p>
+    </div>
   );
 }
 
