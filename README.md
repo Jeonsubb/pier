@@ -16,6 +16,8 @@
 
 > 부산 블록체인 해커톤 2026, Busan RWA 트랙 출품작입니다.
 
+**라이브 데모** https://jeonsubb.github.io/pier (솔라나 devnet에 바로 붙습니다) · **발표용 관제 화면** https://jeonsubb.github.io/pier/#/live · **프로그램** [`FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3`](https://explorer.solana.com/address/FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3?cluster=devnet)
+
 ## 목차
 
 - [화면](#화면)
@@ -29,6 +31,28 @@
 - [출처](#출처)
 
 ## 화면
+
+### 부산 관제 화면 (웹, 솔라나 devnet)
+
+<img src="docs/screenshots/live.jpg" alt="부산 관제 화면">
+
+체인에 새 기록이 생기면 지도 위 그 자리가 한 번 깜빡입니다. 누적 정산액, 투자자 배당, 검증 통과율, 탄소감축량과 최근 정산의 돈 흐름을 함께 보여 줍니다.
+
+### 실적 검증 장면과 운용사 보증금
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/verify-scene.jpg" width="180" alt="검증 장면"><br><sub>그날 일사량으로 다시 계산한 기준과 계량기 기록</sub></td>
+    <td align="center"><img src="docs/screenshots/console-corrected.jpg" width="180" alt="고쳐 승인과 보증금"><br><sub>고쳐 승인하면 보증금이 투자자에게</sub></td>
+    <td align="center"><img src="docs/screenshots/reserve.jpg" width="180" alt="운용사 보증금"><br><sub>운용사 보증금과 몰수 기록</sub></td>
+    <td align="center"><img src="docs/screenshots/trust.jpg" width="180" alt="신뢰 이력"><br><sub>탄소 가치(참고)와 신뢰 이력</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/ship-scene.jpg" width="180" alt="선박 검증"><br><sub>항차 연료를 거리·속력으로 다시 계산</sub></td>
+    <td align="center"><img src="docs/screenshots/buy-sending.jpg" width="180" alt="체인 확인"><br><sub>서명, 전송, 확정</sub></td>
+    <td></td><td></td>
+  </tr>
+</table>
 
 아이폰 시뮬레이터에서 실제로 실행해 찍은 화면입니다.
 

@@ -24,6 +24,8 @@ export const config = (cluster === "devnet" ? devnetDeployment : localDeployment
   seededAt: string;
 };
 
+// The server may read through another RPC (PIER_RPC_URL) when the public one rate-limits.
+if (nodeEnv.PIER_RPC_URL) config.rpcUrl = nodeEnv.PIER_RPC_URL;
 export const connection = makeConnection(config.rpcUrl, "confirmed");
 export const payoutMint = new PublicKey(config.payoutMint);
 
