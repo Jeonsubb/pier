@@ -6,7 +6,7 @@
 
 검증을 통과한 실적만큼만 배당되는 부산 실물자산 토큰증권
 
-[라이브 데모](https://jeonsubb.github.io/pier) · [부산 관제 화면](https://jeonsubb.github.io/pier/#/live) · [데모 영상](https://youtu.be/Q41jbPM7U1M) · [피칭 영상](https://youtu.be/x0_hgt-8tKk) · [소개서 PDF](docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf) · [서비스 설명서](https://jeonsubb.github.io/pier/guide.html) · [기술 문서](docs/TECHNICAL.md)
+[라이브 데모](https://jeonsubb.github.io/pier) · [부산 관제 화면](https://jeonsubb.github.io/pier/#/live) · [데모 영상](https://youtu.be/am-QKzEpXBY) · [피칭 영상](https://youtu.be/nnQlyW3etq8) · [소개서 PDF](docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf) · [서비스 설명서](https://jeonsubb.github.io/pier/guide.html) · [기술 문서](docs/TECHNICAL.md)
 
 ![Solana Anchor 1.1.2](https://img.shields.io/badge/Solana-Anchor%201.1.2-9945FF?logo=solana&logoColor=white)
 ![SPL Token-2022](https://img.shields.io/badge/SPL-Token--2022-0A8F84)
