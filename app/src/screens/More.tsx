@@ -42,8 +42,9 @@ export function More() {
       <Card pad={8}>
         <MenuRow icon="book" title="Pier가 하는 일" onClick={() => go("/more/guide")} />
         <MenuRow icon="sliders" title="데모 콘솔" detail="다른 참여자 역할 실행" onClick={() => go("/more/console")} testId="open-console" />
+        <MenuRow icon="globe" title="부산 관제 화면" detail="큰 화면용 지도와 체인 기록" onClick={() => go("/live")} />
         <MenuRow icon="globe" title="연결 설정" detail={state?.network ?? "연결 전"} onClick={() => go("/more/connection")} />
-        <MenuRow icon="photo" title="사진 출처" onClick={() => go("/more/credits")} />
+        <MenuRow icon="photo" title="사진·지도 출처" onClick={() => go("/more/credits")} />
       </Card>
       <p className="fineprint">
         데모 서비스입니다. 예치금은 테스트 원화이고, 상품의 설비와 선박은 가상이며 실제 돈과 연결돼 있지 않습니다.
@@ -156,7 +157,7 @@ const credits = [
 
 export function Credits() {
   return (
-    <Screen tabbar={false} header={<TopBar title="사진 출처" backTo="/more" />}>
+    <Screen tabbar={false} header={<TopBar title="사진·지도 출처" backTo="/more" />}>
       <p className="caption-13 dim prose-tight" style={{ padding: "0 4px" }}>
         상품 사진은 참고 사진이며, 위키미디어 공용에 공개된 사진을 크기만 줄여 사용했습니다. 사진 속 건물과 선박은 이 서비스의 상품과
         관계가 없습니다.
@@ -175,6 +176,19 @@ export function Credits() {
           </div>
         </Card>
       ))}
+      <Card pad={16}>
+        <strong>지도</strong>
+        <p className="caption-13 dim" style={{ marginTop: 4 }}>
+          부산 관제 화면의 행정구역 경계는 통계청 2013년 시군구 경계(southkorea-maps 정리본)를, 항로 지도의 육지는 Natural Earth 1:110m
+          자료(퍼블릭 도메인)를 단순화해 썼습니다.
+        </p>
+        <a className="link-brand small" href="https://github.com/southkorea/southkorea-maps" target="_blank" rel="noreferrer">
+          southkorea-maps
+        </a>{" "}
+        <a className="link-brand small" href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">
+          Natural Earth
+        </a>
+      </Card>
     </Screen>
   );
 }

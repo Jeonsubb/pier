@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { VerifyScene } from "../visual/VerifyScene";
+import { MoneyFlow } from "../visual/MoneyFlow";
+import { CarbonValueCard, ReserveCard, TrustCard } from "../visual/TrustCards";
 import { sha256Hex } from "../chain";
 import { BarChart } from "../charts";
 import {
@@ -521,8 +524,22 @@ function PayoutSection({ asset, holding }: { asset: AssetT; holding?: Holding })
 
 function VerificationSection({ asset, held, onSelect }: { asset: AssetT; held: number; onSelect: (index: number) => void }) {
   const list = [...asset.reports].reverse();
+  // The most telling recent check: a held report if there is one, else the latest checked.
+  const featured = list.find((r) => r.status === Status.flagged) ?? list.find((r) => r.reference > 0);
   return (
     <>
+    {featured && (
+      <Card>
+        <div className="row-between" style={{ marginBottom: 10 }}>
+          <h3 className="heading">{period(featured.start, featured.end)} 대조 장면</h3>
+          <button className="link-dim" onClick={() => onSelect(featured.index)}>
+            자세히
+            <Icon name="chevronRight" size={13} stroke={2.4} />
+          </button>
+        </div>
+        <VerifyScene asset={asset} report={featured} compact />
+      </Card>
+    )}
     <Card>
       <h3 className="heading" style={{ marginBottom: 6 }}>실적을 받는 규칙</h3>
       <div className="rule-row">
@@ -564,6 +581,8 @@ function VerificationSection({ asset, held, onSelect }: { asset: AssetT; held: n
         <InfoRow label="내 보유분 몫" value={co2Text(myCo2Kg(asset, held))} />
       )}
     </Card>
+    <CarbonValueCard asset={asset} />
+    <TrustCard asset={asset} />
     <Card pad={16}>
       {list.length === 0 && <p className="label dim">아직 제출된 실적이 없어요.</p>}
       {list.map((r, i) => (
@@ -926,6 +945,7 @@ function InfoSection({ asset }: { asset: AssetT }) {
           검증을 통과한 기간의 수익만 들어오고 위 비율대로 바로 나뉘어요. 투자자 몫은 보유 좌수에 비례해 쌓입니다.
         </p>
       </Card>
+      <ReserveCard asset={asset} />
       <Card>
         <h3 className="heading">실적을 믿는 근거</h3>
         <p className="prose" style={{ marginTop: 8 }}>{explanation}</p>
@@ -961,11 +981,13 @@ function InfoSection({ asset }: { asset: AssetT }) {
 // ----- report sheet -----
 
 function ReportSheet({ asset, index, onClose }: { asset: AssetT; index: number; onClose: () => void }) {
+  const { state } = useStore();
   const report: Report | undefined = asset.reports.find((r) => r.index === index);
+  const holders = state?.holders.find((h) => h.assetId === asset.id)?.holders ?? [];
   const dataLink = report && !report.dataUri.startsWith("sim:") && report.dataUri ? report.dataUri : null;
   return (
     <Sheet
-      size="medium"
+      size="large"
       onClose={onClose}
       title={report ? `${period(report.start, report.end)} 실적` : "실적"}
       trailing={
@@ -976,11 +998,15 @@ function ReportSheet({ asset, index, onClose }: { asset: AssetT; index: number; 
     >
       {report && (
         <div className="sheet-scroll" style={{ padding: "8px 20px 28px" }}>
-          <StatusChip status={report.status} />
-          <div style={{ marginTop: 12 }}>
-            <Steps report={report} />
-          </div>
-          <div style={{ marginTop: 18 }}>
+          <VerifyScene asset={asset} report={report} />
+          {report.status === Status.settled && (
+            <>
+              <h3 className="heading" style={{ marginTop: 22 }}>정산된 돈의 흐름</h3>
+              <MoneyFlow asset={asset} report={report} holders={holders} />
+            </>
+          )}
+          <h3 className="heading" style={{ marginTop: 22 }}>기록</h3>
+          <div style={{ marginTop: 6 }}>
             <InfoRow label="보고값" value={metric(report.metric, asset.metricUnit)} bold />
             <InfoRow label="기준값" value={report.reference > 0 ? metric(report.reference, asset.metricUnit) : "검증 전"} />
             {report.reference > 0 && (

@@ -5,6 +5,7 @@ import { PROGRAM_ID, connection } from "./chain";
 import { explain } from "./errors";
 import type { AppState, Asset, Holding } from "./model";
 import { syncClock } from "./model";
+import { track } from "./visual/progress";
 
 export type Notice = { id: number; text: string; tone: "ok" | "warn" | "error"; link?: string | null };
 
@@ -113,7 +114,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const run = useCallback(async (name: string, body: Record<string, unknown>): Promise<ActionResponse> => {
     try {
-      return await perform(name, { account: accountRef.current, ...body });
+      return await track(name, () => perform(name, { account: accountRef.current, ...body }));
     } catch (err) {
       return { ok: false, error: explain(err) };
     }

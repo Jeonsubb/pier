@@ -453,6 +453,12 @@ function activityStyle(item: Activity): [IconName, string] {
       return ["personCheck", "neutral"];
     case "CreateAsset":
       return ["building", "brand"];
+    case "SlashReserve":
+      return ["shield", "bad"];
+    case "InitReserve":
+      return ["shield", "neutral"];
+    case "ReleaseReserve":
+      return ["shield", "good"];
     default:
       return ["circle", "neutral"];
   }

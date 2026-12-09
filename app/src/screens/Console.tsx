@@ -4,6 +4,9 @@ import { bps, clock, compactWon, count, dateTime, demandText, fullDay, metric, p
 import { Icon, IconName } from "../icons";
 import { AccountInfo, Asset, Status, attestedText, outstandingUnits, settledReports, stageOf, supplyMatches } from "../model";
 import { useStore } from "../store";
+import { MoneyFlow } from "../visual/MoneyFlow";
+import { VerifyScene } from "../visual/VerifyScene";
+import { reportExtras, reserveOf } from "../visual/extras";
 import {
   ActivityRow,
   AsyncButton,
@@ -207,9 +210,22 @@ function ReporterCard({ asset }: { asset: Asset }) {
 }
 
 function VerifierCard({ asset }: { asset: Asset }) {
-  const { act } = useStore();
+  const { act, request, show } = useStore();
+  const [sceneOf, setSceneOf] = useState<number | null>(null);
   const waiting = asset.reports.filter((r) => r.status === Status.submitted);
   const flagged = asset.reports.filter((r) => r.status === Status.flagged);
+  const reserve = reserveOf(asset);
+  // Over-reported periods the reserve has not paid for yet (a correction or rejection normally does it at once).
+  const slashable = reserve
+    ? asset.reports.filter((r) => r.reference > 0 && r.deviationBps > asset.toleranceBps && r.status !== Status.flagged && !reportExtras(r).slashed)
+    : [];
+  // Runs a verifier action and then shows what the program saw.
+  const runAndShow = async (name: string, body: Record<string, unknown>, index: number) => {
+    const r = await request(name, body);
+    if (r.ok) show(r.text, r.warn ? "warn" : "ok", r.explorer);
+    else show(r.error, "error");
+    if (r.ok) setSceneOf(index);
+  };
   return (
     <PartyCard icon="seal" title="검증기관" subtitle={`${asset.verifiers.join(", ")} 중 ${asset.quorum}곳 확인`}>
       {waiting.length === 0 && flagged.length === 0 && <Footnote>대조를 기다리는 실적이 없어요.</Footnote>}
@@ -219,7 +235,7 @@ function VerifierCard({ asset }: { asset: Asset }) {
           title={period(r.start, r.end)}
           detail={`보고 ${metric(r.metric, asset.metricUnit)} · 검증기관 ${attestedText(asset, r)}${r.meterSigned ? " · 계량기 서명 확인" : ""}`}
         >
-          <AsyncButton className="pill pill-brand" onClick={() => act("process/verify", { assetId: asset.id, index: r.index })}>
+          <AsyncButton className="pill pill-brand" onClick={() => runAndShow("process/verify", { assetId: asset.id, index: r.index }, r.index)}>
             대조
           </AsyncButton>
         </TaskRow>
@@ -232,15 +248,23 @@ function VerifierCard({ asset }: { asset: Asset }) {
           detail={`보고 ${metric(r.metric, asset.metricUnit)} · 기준 ${metric(r.reference, asset.metricUnit)} · 편차 ${bps(r.deviationBps)}`}
         >
           <div className="stack-buttons">
-            <AsyncButton className="pill pill-brand" onClick={() => act("process/resolve", { assetId: asset.id, index: r.index, approve: true })}>
+            <AsyncButton className="pill pill-brand" onClick={() => runAndShow("process/resolve", { assetId: asset.id, index: r.index, approve: true }, r.index)}>
               고쳐 승인
             </AsyncButton>
-            <AsyncButton className="pill pill-danger" onClick={() => act("process/resolve", { assetId: asset.id, index: r.index, approve: false })}>
+            <AsyncButton className="pill pill-danger" onClick={() => runAndShow("process/resolve", { assetId: asset.id, index: r.index, approve: false }, r.index)}>
               반려
             </AsyncButton>
           </div>
         </TaskRow>
       ))}
+      {slashable.map((r) => (
+        <TaskRow key={`s${r.index}`} warn title={`${period(r.start, r.end)} 과다 보고`} detail={`편차 ${bps(r.deviationBps)} · 운용사 보증금에서 투자자에게 넘길 수 있어요`}>
+          <AsyncButton className="pill pill-danger" onClick={() => runAndShow("process/slash", { assetId: asset.id, index: r.index }, r.index)}>
+            보증금 몰수
+          </AsyncButton>
+        </TaskRow>
+      ))}
+      {sceneOf != null && <SceneSheet asset={asset} index={sceneOf} onClose={() => setSceneOf(null)} />}
       <Footnote>
         대조를 누르면 {asset.verifiers.slice(0, asset.quorum).join("·")}가 각자 기준값을 계산해 서명해요. {asset.verifiers.length}곳 중{" "}
         {asset.quorum}곳이 모이면 결과가 나오고, 편차가 {bps(asset.toleranceBps)}를 넘으면 정산이 막혀요. 고쳐 승인과 반려도 {asset.quorum}곳이
@@ -251,7 +275,15 @@ function VerifierCard({ asset }: { asset: Asset }) {
 }
 
 function IssuerCard({ asset, onCreated }: { asset: Asset; onCreated: () => void }) {
-  const { act } = useStore();
+  const { act, request, show } = useStore();
+  const [flowOf, setFlowOf] = useState<number | null>(null);
+  const settle = async (index: number) => {
+    const r = await request("process/settle", { assetId: asset.id, index });
+    if (r.ok) {
+      show(r.text, "ok", r.explorer);
+      setFlowOf(index);
+    } else show(r.error, "error");
+  };
   const now = useNow();
   const [creating, setCreating] = useState(false);
   const ready = asset.reports.filter((r) => r.status === Status.verified);
@@ -283,11 +315,21 @@ function IssuerCard({ asset, onCreated }: { asset: Asset; onCreated: () => void 
       {stage === "issued" && ready.length === 0 && <Footnote>정산을 기다리는 기간이 없어요.</Footnote>}
       {ready.map((r) => (
         <TaskRow key={r.index} title={period(r.start, r.end)} detail={`수익 ${won(r.revenue)}`}>
-          <AsyncButton className="pill pill-brand" onClick={() => act("process/settle", { assetId: asset.id, index: r.index })}>
+          <AsyncButton className="pill pill-brand" onClick={() => settle(r.index)}>
             정산
           </AsyncButton>
         </TaskRow>
       ))}
+      {stage === "issued" && !reserveOf(asset) && (
+        <TaskRow title="운용사 실적 보증금" detail="정산 때마다 운용사 몫의 50%를 묶어 두고, 과다 보고가 잡히면 투자자에게 넘겨요">
+          <AsyncButton onClick={() => act("process/init-reserve", { assetId: asset.id, bps: 5_000 })}>개설</AsyncButton>
+        </TaskRow>
+      )}
+      {stage === "redeemed" && (reserveOf(asset)?.balance ?? 0) > 0 && (
+        <TaskRow title="운용사 보증금 반환" detail={`만기까지 문제가 없어 남은 ${won(reserveOf(asset)!.balance)}을 돌려줘요`}>
+          <AsyncButton onClick={() => act("process/release-reserve", { assetId: asset.id })}>반환</AsyncButton>
+        </TaskRow>
+      )}
       {stage === "issued" && (
         <Footnote>통과하지 못한 기간은 정산할 수 없어요. 데모에서는 판매 대금이 들어온 것으로 보고 테스트 원화를 채웁니다.</Footnote>
       )}
@@ -298,6 +340,7 @@ function IssuerCard({ asset, onCreated }: { asset: Asset; onCreated: () => void 
         </button>
       </div>
       {creating && <NewAssetSheet onClose={() => setCreating(false)} onCreated={onCreated} />}
+      {flowOf != null && <FlowSheet asset={asset} index={flowOf} onClose={() => setFlowOf(null)} />}
     </PartyCard>
   );
 }
@@ -603,5 +646,41 @@ function OperatorCard({ asset, accounts, holders }: { asset: Asset; accounts: Ac
         </AsyncButton>
       </div>
     </PartyCard>
+  );
+}
+
+/** What the program saw when it judged a report. */
+function SceneSheet({ asset, index, onClose }: { asset: Asset; index: number; onClose: () => void }) {
+  const { asset: find } = useStore();
+  const current = find(asset.id) ?? asset;
+  const report = current.reports.find((r) => r.index === index);
+  return (
+    <Sheet size="large" onClose={onClose} title={report ? `${period(report.start, report.end)} 대조 결과` : "대조 결과"} trailing={<CloseButton onClick={onClose} />}>
+      <div className="sheet-scroll" style={{ padding: "8px 20px 28px" }}>{report && <VerifyScene asset={current} report={report} />}</div>
+    </Sheet>
+  );
+}
+
+/** Where the revenue of a period that was just settled went. */
+function FlowSheet({ asset, index, onClose }: { asset: Asset; index: number; onClose: () => void }) {
+  const { state, asset: find } = useStore();
+  const current = find(asset.id) ?? asset;
+  const report = current.reports.find((r) => r.index === index);
+  const holders = state?.holders.find((h) => h.assetId === asset.id)?.holders ?? [];
+  return (
+    <Sheet size="medium" onClose={onClose} title={report ? `${period(report.start, report.end)} 정산` : "정산"} trailing={<CloseButton onClick={onClose} />}>
+      <div className="sheet-scroll" style={{ padding: "8px 20px 28px" }}>
+        {report && report.status === Status.settled ? (
+          <>
+            <p className="caption-13 dim" style={{ marginBottom: 8 }}>
+              수익 {won(report.revenue)}이 정해진 비율대로 나뉘고, 투자자 몫은 보유 좌수만큼 각 계좌에 쌓였어요.
+            </p>
+            <MoneyFlow asset={current} report={report} holders={holders} />
+          </>
+        ) : (
+          <p className="label dim">정산 결과를 읽는 중이에요.</p>
+        )}
+      </div>
+    </Sheet>
   );
 }

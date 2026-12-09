@@ -11,6 +11,8 @@ import { News, PipelineCard } from "./screens/News";
 import { Products } from "./screens/Products";
 import { Route, go, goTab, useRoute, useStore } from "./store";
 import { ActivityRow, NoticeBanner } from "./ui";
+import { ChainProgress } from "./visual/progress";
+import { LiveBoard } from "./visual/LiveBoard";
 
 type Tab = "home" | "products" | "my" | "news" | "more";
 
@@ -72,6 +74,7 @@ function PhoneApp() {
       </div>
       {tab && <TabBar active={tab} />}
       <div id="overlay-root" />
+      <ChainProgress />
       <NoticeBanner />
     </div>
   );
@@ -91,6 +94,7 @@ function IntroPanel() {
     ["값 바꿔 제출하면 계량기 서명이 맞지 않아 거부되는지 보기", () => go("/more/console")],
     ["만기가 된 상품의 상환과 수익권 소각", () => go("/more/console")],
     ["박서준 계좌로 바꿔 청약이 거부되는지 보기", () => switchAccount("investorD")],
+    ["발표용 부산 관제 화면 열기", () => go("/live")],
   ];
   return (
     <aside className="side side-left">
@@ -165,6 +169,17 @@ function LivePanel() {
 }
 
 export function App() {
+  const route = useRoute();
+  if (route.path[0] === "live") {
+    return (
+      <>
+        <LiveBoard />
+        <div id="overlay-root" />
+        <ChainProgress />
+        <NoticeBanner />
+      </>
+    );
+  }
   return (
     <div className="stage">
       <IntroPanel />
