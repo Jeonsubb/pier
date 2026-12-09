@@ -7,23 +7,24 @@
 ## 목차
 
 1. [전체 구성](#1-전체-구성)
-2. [왜 솔라나인가](#2-왜-솔라나인가)
-3. [토큰화 모델: Token-2022 수익권](#3-토큰화-모델-token-2022-수익권)
-4. [온체인 계정(PDA)](#4-온체인-계정pda)
-5. [발행: 신고에서 배정까지](#5-발행-신고에서-배정까지)
-6. [실적 검증: 세 겹](#6-실적-검증-세-겹)
-7. [정산과 배당 회계](#7-정산과-배당-회계)
-8. [운용사 보증금](#8-운용사-보증금)
-9. [devnet 실제 사례 한 건](#9-devnet-실제-사례-한-건)
-10. [보유자 간 매매(동시결제)](#10-보유자-간-매매동시결제)
-11. [이전, 처분제한, 강제 이전](#11-이전-처분제한-강제-이전)
-12. [만기 상환과 소각](#12-만기-상환과-소각)
-13. [명령 26개 전체](#13-명령-26개-전체)
-14. [이벤트와 오류](#14-이벤트와-오류)
-15. [클라이언트 구조](#15-클라이언트-구조)
-16. [빌드와 배포](#16-빌드와-배포)
-17. [보안 모델과 한계](#17-보안-모델과-한계)
-18. [점검 86개](#18-점검-86개)
+2. [Solana devnet에서 실제로 돌아가는 방식](#2-solana-devnet에서-실제로-돌아가는-방식)
+3. [왜 솔라나인가](#3-왜-솔라나인가)
+4. [토큰화 모델: Token-2022 수익권](#4-토큰화-모델-token-2022-수익권)
+5. [온체인 계정(PDA)](#5-온체인-계정pda)
+6. [발행: 신고에서 배정까지](#6-발행-신고에서-배정까지)
+7. [실적 검증: 세 겹](#7-실적-검증-세-겹)
+8. [정산과 배당 회계](#8-정산과-배당-회계)
+9. [운용사 보증금](#9-운용사-보증금)
+10. [devnet 실제 사례 한 건](#10-devnet-실제-사례-한-건)
+11. [보유자 간 매매(동시결제)](#11-보유자-간-매매동시결제)
+12. [이전, 처분제한, 강제 이전](#12-이전-처분제한-강제-이전)
+13. [만기 상환과 소각](#13-만기-상환과-소각)
+14. [명령 26개 전체](#14-명령-26개-전체)
+15. [이벤트와 오류](#15-이벤트와-오류)
+16. [클라이언트 구조](#16-클라이언트-구조)
+17. [빌드와 배포](#17-빌드와-배포)
+18. [보안 모델과 한계](#18-보안-모델과-한계)
+19. [점검 86개](#19-점검-86개)
 
 ---
 
@@ -47,7 +48,90 @@
 
 핵심 설계는 "규칙과 돈은 체인, 무거운 원본은 체인 밖, 둘은 해시로 묶는다"입니다. 그래서 웹은 백엔드 없이도 동작하고, 누구나 원본 파일을 받아 해시를 다시 계산해 체인 기록과 대조할 수 있습니다.
 
-## 2. 왜 솔라나인가
+## 2. Solana devnet에서 실제로 돌아가는 방식
+
+![devnet에서 거래 한 건이 처리되는 순서](diagrams/devnet-lifecycle.png)
+
+### 2.1 devnet에 올라가 있는 것
+
+devnet은 솔라나 재단이 운영하는 공개 테스트 네트워크입니다. 메인넷과 같은 검증인 소프트웨어로 돌아가지만 SOL에 시장 가치가 없습니다. 아래 값은 2026년 12월 9일 오후에 RPC로 직접 읽은 것입니다(RPC 노드 버전 solana-core 4.4.2, epoch 1229).
+
+| 계정 | 주소 | 소유 프로그램 | 내용 |
+|---|---|---|---|
+| Pier 프로그램 | `FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3` | BPF Upgradeable Loader | 실행 가능(executable) 표시가 된 36바이트 계정. 실제 코드가 든 ProgramData 주소만 가리킵니다 |
+| ProgramData | `7ujVWt5QNerKGrf58Fuu8hqWq4fU3NzWudDpcyRTuP8i` | BPF Upgradeable Loader | SBPF v3 바이트코드 671,416바이트. 임대료로 약 1.73 SOL이 묶여 있고, 업그레이드 권한은 배포 키 `13TYVUNZvaEfqJUVA3JqVQ94evvEcJatpjpPPyYvQrdJ`가 가집니다 |
+| 수익권 민트 (상품마다) | 예: `["unit_mint", Asset #0]` | Token-2022 (`TokenzQd…`) | 소수점 0, 기본 동결, 영구 위임 = Asset PDA |
+| 정산용 테스트 원화 | `EcUPdduCwW7MyM8AzNrvPJiherXtkf8awJDZfpQYp3an` | SPL Token (`Tokenkeg…`) | 청약금, 배당, 보증금이 오가는 돈. 실제 가치는 없습니다 |
+| 상품 계정 Asset #0 | `2PA74dj19RHtpcUqbraM5K8rhKR5NezfGh5aVdSbaux5` | Pier 프로그램 | 미음산단 태양광 1호. 임대료 0.003605 SOL |
+
+프로그램 계정과 코드 계정이 나뉘어 있어서, 업그레이드는 ProgramData 안의 바이트코드만 바꿉니다. 그래서 주소와 모든 상품·투자자 계정은 그대로 남습니다. 이번 해커톤 중에도 운용사 보증금 기능을 이 방식으로 같은 주소에 올렸습니다.
+
+### 2.2 거래 한 건이 처리되는 순서
+
+1. **조립과 서명 (브라우저)**: `api.ts`가 명령을 만들고, 필요하면 앞에 `ComputeBudget`(연산 한도 400,000)이나 Ed25519 서명 검증 명령을 붙입니다. 최근 블록해시를 넣고 그 역할의 데모 키로 서명합니다. 수수료는 첫 서명자가 냅니다.
+2. **전송 (공개 RPC)**: JSON-RPC `sendTransaction`으로 `api.devnet.solana.com`에 보냅니다. RPC 노드는 이를 지금과 다음 차례의 리더 검증인에게 QUIC으로 넘깁니다. 솔라나에는 대기열(멤풀)이 없고 리더가 바로 받습니다.
+3. **리더 검증인 (슬롯 약 0.4초)**: 리더가 자기 슬롯에 거래를 블록에 넣습니다. 먼저 서명을 확인하고, 거래가 쓰는 계정을 잠근 뒤 명령을 순서대로 실행합니다.
+4. **실행 (Pier 프로그램)**: 런타임이 ProgramData의 바이트코드를 불러 실행합니다. Pier는 필요한 만큼 다른 프로그램을 CPI로 부릅니다. 토큰을 풀고 얼리고 옮길 때는 Token-2022, 돈을 옮길 때는 SPL Token, 새 PDA 계정을 만들 때는 System 프로그램입니다.
+5. **계정 기록**: 실행이 끝나면 바뀐 계정 데이터가 기록됩니다. 명령 하나라도 실패하면 거래 전체가 취소되고 수수료만 빠집니다. "토큰은 옮겨졌는데 대금은 안 나간" 중간 상태는 생기지 않습니다.
+6. **확정**: processed → confirmed(검증인 지분 2/3 이상이 투표, 보통 1초 안팎) → finalized(그 위로 31개 이상 블록이 쌓임, 약 13초). Pier 화면은 confirmed를 기준으로 하며, `getSignatureStatuses`를 1초 간격으로 물어 확인합니다.
+7. **화면 갱신**: 확정되면 관련 PDA를 `getMultipleAccountsInfo`로 다시 읽습니다. 활동 기록은 `getSignaturesForAddress`와 `getTransaction`으로 거래 로그를 받아, `Program data:` 줄에 남은 Anchor 이벤트를 풀어서 만듭니다. 거래마다 `explorer.solana.com/tx/<서명>?cluster=devnet` 링크가 붙습니다.
+
+### 2.3 거래 하나 안에서 일어나는 일 (실적 제출)
+
+![거래 하나 안에서 일어나는 일](diagrams/devnet-transaction.png)
+
+실적 제출 거래에는 명령이 두 개 들어 있습니다.
+
+1. **Ed25519 서명 검증**: 솔라나 런타임에 내장된 검증 프로그램(`Ed25519SigVerify111…`)입니다. 계량기 공개키, 서명, 101바이트 메시지를 받아 서명이 맞는지 런타임이 직접 확인합니다. 틀리면 거래 전체가 그 자리에서 실패합니다.
+2. **Pier `submit_report`**: 명령어 시스템 변수(instructions sysvar)에서 바로 앞 명령을 읽어, 그 명령이 정말 Ed25519 검증이고 공개키가 이 상품의 계량기이며 메시지가 제출값으로 만든 101바이트와 같은지 대조합니다. 통과하면 System 프로그램으로 Report PDA를 새로 만들고(임대료는 데이터 수집기 키가 냄), Asset의 실적 수와 마지막 기간을 갱신합니다.
+
+이 거래의 수수료가 다른 거래의 두 배(10,000 lamports)인 이유는, 솔라나가 Ed25519 검증 명령이 확인한 서명도 서명 하나로 쳐서 수수료를 매기기 때문입니다.
+
+### 2.4 실제 devnet 거래 측정값
+
+12월 9일 devnet에서 실제로 처리된 거래를 RPC로 다시 읽은 값입니다. 서명을 누르면 탐색기에서 같은 내용을 볼 수 있습니다.
+
+| 명령 | 시각 (KST) | 명령 수 | 계정 수 | 연산량 (CU) | 수수료 (lamports) | 호출된 프로그램 | 거래 |
+|---|---|---|---|---|---|---|---|
+| 실적 제출 `submit_report` | 17:16:19 | 2 (Ed25519 + Pier) | 7 | 26,233 | 10,000 | Pier → System | [66QWX4Gt…](https://explorer.solana.com/tx/66QWX4Gt7ic8pcg3jZDzGtpsShRrCD1xt7SvrsaoGCfna5FPLHpsNL2m27j41gTddyYRvMzQsprxPYBxhDatvzz8?cluster=devnet) |
+| 대조 `verify_report` | 10:44:50 | 1 | 4 | 22,887 | 5,000 | Pier | [3ZtGnf7n…](https://explorer.solana.com/tx/3ZtGnf7nQA7fEih8q87dgJ71KYs1pk1vHCWLgEyUtmvBXwUnK9TUBFfwTMmdf6hnjPzL6caBWzRAaYatYCMeWdiL?cluster=devnet) |
+| 보증금 몰수 `slash_reserve` (11월 27일 건) | 10:44:08 | 1 | 11 | 43,234 | 5,000 | Pier → SPL Token | [2qT75che…](https://explorer.solana.com/tx/2qT75chexPehg1wXw2AvvqkT4XdFzJe7RNma99JYcwqNXg7a6nWad6jCUEouQqxBPRQ36YbG7LnSfseVGKDWLsjr?cluster=devnet) |
+| 정산 `settle_report` | 10:45:14 | 2 (ComputeBudget + Pier) | 13 | 41,770 | 5,000 | Pier → SPL Token | [4DeQWM2w…](https://explorer.solana.com/tx/4DeQWM2wjfadgmj5SpC7GDCVUzRUKA9SknvuGeArM2EgHfFaP5H1ccXV92HuY7QMLNw156kFUwkQvCJyAEy2TSCc?cluster=devnet) |
+| 매수 `buy_listing` | 10:51:27 | 2 (ComputeBudget + Pier) | 20 | 67,297 | 5,000 | Pier → SPL Token(대금) + Token-2022(수익권) | [rqy9vLPV…](https://explorer.solana.com/tx/rqy9vLPVrTvkK3LT3hzWibsSokkMi44rsk6gKJHdCgxBCJZQSseMPTEu1C3dvrUVf4LpYBt4tMeAVWY7rw69Vsv?cluster=devnet) |
+| 배당 받기 `claim` | 14:35:26 | 1 | 8 | 20,878 | 5,000 | Pier → SPL Token | [3NSwgXcP…](https://explorer.solana.com/tx/3NSwgXcPTmWzeTQuHFwPSJFxs1E7QRx5339BUDt4487RpZjXRpo5EVma2Q68jT3hPR5j59kwAtPt9ascCPnozxiV?cluster=devnet) |
+
+- 가장 무거운 매수도 연산량이 7만 CU 안쪽입니다. 대금 이전, 수익권 해동·이전·재동결, 양쪽 배당 정리가 한 거래에 다 들어 있습니다.
+- 매수 한 건에 두 토큰 프로그램이 함께 불립니다. 대금은 SPL Token의 테스트 원화, 수익권은 Token-2022 민트입니다.
+
+### 2.5 비용
+
+| 항목 | devnet 실측 | 설명 |
+|---|---|---|
+| 거래 수수료 | 서명 하나당 5,000 lamports (0.000005 SOL) | 우선순위 수수료는 쓰지 않습니다. 실적 제출은 서명이 둘로 계산돼 10,000 |
+| 새 계정 임대료 | 400바이트 약 0.00136 SOL, 1,000바이트 약 0.0029 SOL | 계정을 만들 때 예치하고, 계정을 닫으면 돌려받는 돈 |
+| 프로그램 코드 | 약 1.73 SOL | ProgramData 크기에 비례. 업그레이드 때는 같은 크기의 버퍼를 잠시 더 예치했다가 돌려받습니다 |
+
+devnet SOL은 시장 가치가 없는 테스트 화폐입니다. 심사 기간에 누구나 눌러 볼 수 있도록 데모 지갑마다 0.1~0.25 SOL을 넣어 두었습니다.
+
+### 2.6 공개 RPC의 제한과 대응
+
+- `api.devnet.solana.com`은 IP별로 요청 수를 제한하고, 넘으면 429를 돌려줍니다.
+- SDK의 연결 래퍼(`sdk/connection.ts`)는 동시에 4개까지만 보내고, 429와 5xx에는 점점 길게 기다리며 최대 12번 다시 시도합니다. 확정 확인은 웹소켓 대신 1초 간격 폴링입니다.
+- 화면은 devnet에서 30초마다 다시 읽고, 로그 구독(`onLogs`)이 되면 새 거래가 보이는 즉시 다시 읽습니다.
+- 같은 IP에서 요청이 몰리면 확정까지 오래 걸립니다. 12월 9일 같은 IP에서 여러 작업이 동시에 devnet을 쓰는 동안 실적 제출 하나가 136초 걸렸고, 평소 매수는 약 40초였습니다(대기 시간 포함).
+- 업그레이드 때 이 제한으로 업로드가 멈춘 적이 있어, 그때는 다른 공개 RPC로 배포했습니다. 계정 서버는 `PIER_RPC_URL`로 RPC를 바꿀 수 있습니다.
+
+### 2.7 메인넷으로 옮길 때 바뀌는 것
+
+| 항목 | devnet 데모 | 메인넷 |
+|---|---|---|
+| 코드 | 같음 | 같음. 같은 프로그램 키로 배포하면 주소도 같게 둘 수 있습니다 |
+| 서명 | 저장소에 든 데모 키 | 투자자는 자기 지갑, 기관은 각자 키(하드웨어 보안 모듈), 계량기는 기기 안의 키 |
+| 돈 | 테스트 원화 토큰 | 예치금 연동 또는 원화 스테이블코인(제도 3단계) |
+| RPC | 공개 RPC | 전용 RPC(유료) |
+| 법적 장부 | 없음 | 예탁원과 계좌관리기관이 참여하는 허가형 원장. 솔라나는 검증·정산·공시 층 ([보안 모델과 한계](#18-보안-모델과-한계)) |
+
+## 3. 왜 솔라나인가
 
 | 필요한 것 | 솔라나에서 쓰는 기능 |
 |---|---|
@@ -57,7 +141,7 @@
 | 색인 서버 없이 상품별 기록 찾기 | PDA: 시드만 알면 계정 주소를 누구나 계산 |
 | 해외 발행으로의 확장 | DB증권과 솔라나 재단의 협약(2026.2)에 솔라나 기반 해외 STO 검토가 들어 있음 |
 
-## 3. 토큰화 모델: Token-2022 수익권
+## 4. 토큰화 모델: Token-2022 수익권
 
 ![토큰 설계](diagrams/token.png)
 
@@ -85,7 +169,7 @@ initialize_mint2(decimals = 0, mint_authority = Asset PDA, freeze_authority = As
 
 **돈(정산용 토큰)**: 데모의 돈은 테스트 원화 SPL 토큰입니다. 청약금, 배당, 보증금은 모두 Asset PDA가 소유한 금고 토큰 계정에 있고 프로그램 명령으로만 나갑니다.
 
-## 4. 온체인 계정(PDA)
+## 5. 온체인 계정(PDA)
 
 ![PDA 지도](diagrams/accounts.png)
 
@@ -119,7 +203,7 @@ Asset 계정의 주요 필드:
 
 모든 금액은 u64 정수, 중간 계산은 u128, 모든 산술은 `checked_*`이고 넘치면 `MathOverflow`로 거래가 실패합니다. 비율은 bps(1/10000), 1좌당 배당은 10¹² 배율 고정소수점(`PRECISION`)입니다.
 
-## 5. 발행: 신고에서 배정까지
+## 6. 발행: 신고에서 배정까지
 
 ![발행 흐름](diagrams/issuance.png)
 
@@ -150,11 +234,11 @@ settle_subscription (청약자마다)
 
 버림 나눗셈이라 배정 합계는 발행 수량을 넘지 않습니다. 예: 1,500좌 청약에 1,000좌 발행이면 각자 2/3씩 받고 나머지 청약금은 돌려받습니다. 마감 전에 보유 승인이 취소된 사람은 토큰 없이 전액 환불됩니다. 마감과 배정을 누구나 실행할 수 있게 한 것은 운영자가 특정 청약자의 처리를 미루지 못하게 하려는 것입니다.
 
-## 6. 실적 검증: 세 겹
+## 7. 실적 검증: 세 겹
 
 ![실적 검증 흐름](diagrams/verification.png)
 
-### 6.1 첫째 겹: 계량기 서명
+### 7.1 첫째 겹: 계량기 서명
 
 상품마다 계량기 공개키가 `Asset.meter`에 등록됩니다. 계량기는 기간 실적마다 아래 101바이트에 Ed25519로 서명합니다.
 
@@ -185,7 +269,7 @@ require_meter_signature(ix_sysvar, asset.meter, message)
 
 서명이 증명하는 것은 "그 계량기에서 나온 값"까지입니다. 계량기 자체를 조작하면 서명된 거짓 값이 나오므로 둘째 겹이 필요합니다.
 
-### 6.2 둘째 겹: 설비와 무관한 자료로 다시 계산한 기준값
+### 7.2 둘째 겹: 설비와 무관한 자료로 다시 계산한 기준값
 
 검증기관은 계량기 값을 보지 않고 공개 자료로 "그 기간에 나왔어야 할 값"을 따로 계산합니다(`adapters/`).
 
@@ -196,7 +280,7 @@ require_meter_signature(ix_sysvar, asset.meter, message)
 
 일사량은 Open-Meteo의 시간별 `shortwave_radiation`(실제 관측·예보)입니다. 같은 날 같은 자리의 일사량으로 계산하므로 날씨가 나빠 실제로 적게 나온 날은 기준값도 함께 낮아져 정상으로 통과합니다.
 
-### 6.3 셋째 겹: 검증기관 3곳 중 2곳
+### 7.3 셋째 겹: 검증기관 3곳 중 2곳
 
 ```text
 verify_report(reference, evidence_hash, evidence_uri)
@@ -216,7 +300,7 @@ FLAGGED는 `resolve_report(approve, adjusted_metric, adjusted_revenue, evidence_
 - 고쳐 승인(`approve = true`): metric과 revenue를 기준값으로 바꾸고 VERIFIED. 처음 판정한 편차는 그대로 남아 보증금 몰수 근거가 됩니다.
 - 반려(`approve = false`): REJECTED. 그 실적이 마지막이었다면 `last_period_end`를 되돌려 고친 실적을 다시 낼 수 있게 합니다.
 
-## 7. 정산과 배당 회계
+## 8. 정산과 배당 회계
 
 ![정산 흐름](diagrams/settlement.png)
 
@@ -254,7 +338,7 @@ claim
 
 탄소감축량은 정산이 확정될 때만 더합니다. 태양광 `co2_factor` 459 g/kWh(외부감축사업 방법론 조정 전력 배출계수 0.45941 tCO2eq/MWh), 선박 3,114,000 g/t(IMO 중유 3.114 tCO2/t). 화면의 탄소 가치(EUA 84.6유로/t, KOC 29,400원/t)는 참고값이고 지급되지 않습니다.
 
-## 8. 운용사 보증금
+## 9. 운용사 보증금
 
 막기만 하면 운용사는 속여서 잃을 것이 없습니다. 보증금은 걸렸을 때 운용사가 실제로 돈을 잃게 만듭니다.
 
@@ -278,7 +362,7 @@ SlashRecord ["slash", asset, index] init → 같은 실적은 두 번 몰수 불
 
 업그레이드 호환: 보증금은 새 계정 종류(`Reserve`, `SlashRecord`)로만 더했고 기존 계정 구조는 그대로입니다. `settle_report`는 remaining accounts 개수가 "고정 몫 수 + 2"일 때만 보증금 경로를 타고(Reserve의 owner, asset, vault를 확인, 틀리면 `ReserveMismatch`), 아니면 예전과 같이 동작합니다. 그래서 이미 데이터가 쌓인 devnet 프로그램을 같은 주소에서 덮어쓸 수 있었습니다.
 
-## 9. devnet 실제 사례 한 건
+## 10. devnet 실제 사례 한 건
 
 미음산단 태양광 1호의 11월 27일 실적입니다(판매 좌수 52,300좌, 허용 편차 10%).
 
@@ -294,7 +378,7 @@ SlashRecord ["slash", asset, index] init → 같은 실적은 두 번 몰수 불
 
 같은 기록이 관제 화면의 "11. 27. 과다 보고: 운용사 보증금 40,026원을 투자자에게 지급"입니다.
 
-## 10. 보유자 간 매매(동시결제)
+## 11. 보유자 간 매매(동시결제)
 
 ![매매](diagrams/trade.png)
 
@@ -306,19 +390,19 @@ SlashRecord ["slash", asset, index] init → 같은 실적은 두 번 몰수 불
 
 대금과 수익권이 한 명령 안에서 움직이므로 하나라도 실패하면 둘 다 취소됩니다(DvP). 매도자는 주문만 내면 되고 체결 순간에 서명할 필요가 없습니다. `max_price`는 매수자가 확인한 뒤 주문 가격이 바뀌는 경우를 막습니다.
 
-## 11. 이전, 처분제한, 강제 이전
+## 12. 이전, 처분제한, 강제 이전
 
 - `transfer_units(units)`: 보유자 서명. 양쪽 승인, ISSUED, `units − locked − listed` 안, 받는 쪽 1인 한도. Asset PDA로 양쪽을 풀고 보유자 권한으로 `transfer_checked`, 다시 동결. 양쪽 accrue.
 - `set_restriction(locked_units, reason_hash)`: 관리자. 질권·압류 수량을 `Position.locked`에 기록(≤ 보유 좌수). 걸린 수량은 이전·매도 불가.
 - `force_transfer(units, reason_hash)`: 관리자. 법원 명령 같은 경우 보유자 서명 없이 영구 위임으로 이동. 받는 쪽도 승인 계좌여야 하고, 사유 해시가 `ForcedTransferReason` 이벤트로 남습니다.
 
-## 12. 만기 상환과 소각
+## 13. 만기 상환과 소각
 
 - `redeem_asset(final_amount)`: 발행인, `maturity_at` 이후(`NotMatured`). 마지막 금액(설비 잔존가치 등)을 `acc_per_unit`에 더하고 REDEEMED. 이후 실적 제출, 이전, 주문은 `WrongAssetStatus`.
 - `retire_units`: 누구나, REDEEMED 뒤. accrue 후 영구 위임으로 해당 보유분을 burn, `units_retired` 증가. 받을 배당은 `pending`에 남아 `claim`으로 받습니다. 같은 보유분은 두 번 소각할 수 없습니다(`NothingToRetire`).
 - `release_reserve`: 이 시점에야 남은 보증금이 운용사에 돌아갑니다.
 
-## 13. 명령 26개 전체
+## 14. 명령 26개 전체
 
 | 묶음 | 명령 | 서명 | 핵심 검사 |
 |---|---|---|---|
@@ -349,7 +433,7 @@ SlashRecord ["slash", asset, index] init → 같은 실적은 두 번 몰수 불
 | 만기 | `redeem_asset` | 발행인 | 만기 도래, ISSUED |
 | | `retire_units` | 누구나 | REDEEMED, 보유분 > 0 |
 
-## 14. 이벤트와 오류
+## 15. 이벤트와 오류
 
 **이벤트 26종**(Anchor `emit!`, 거래 로그의 `Program data:`): IssuerSet, InvestorSet, AssetCreated, IssuanceApproved, Subscribed, OfferingFinalized, SubscriptionSettled, SupplyAttested, RestrictionSet, UnitsTransferred, ForcedTransferReason, ReportSubmitted, ReportAttested, ReportVerified, ReportResolved, ReportSettled, Claimed, ReserveInitialized, ReserveWithheld, ReserveSlashed, ReserveReleased, Listed, ListingCancelled, Traded, AssetRedeemed, UnitsRetired. 화면의 "실시간 기록"은 이 이벤트를 디코드해 만듭니다.
 
@@ -371,7 +455,7 @@ SlashRecord ["slash", asset, index] init → 같은 실적은 두 번 몰수 불
 | ReserveMismatch / NotSlashable / NothingToSlash | 다른 상품의 보증금 / 깨끗한 실적 몰수 / 잔액 없음 |
 | SupplyMismatch / MissingDocuments | 총량 대사 불일치 / 서류 없는 심사 |
 
-## 15. 클라이언트 구조
+## 16. 클라이언트 구조
 
 - **SDK** (`sdk/index.ts`): IDL(`sdk/pier.json`)로 만든 Anchor 클라이언트를 감싼 `PierClient`. 26개 명령, PDA 계산(`pda.*`), 계량기 메시지(`meterMessage`)와 Ed25519 명령 생성, 보증금이 있으면 `settleReport`가 보증금 계정을 자동으로 붙임.
 - **데모 계량기 키** (`sdk/demo.ts`): `sha256("pier-demo-meter:<프로그램>:<자산 번호>")`를 시드로 한 Keypair. 시드 스크립트, 서버, 브라우저가 같은 키로 서명합니다. 실제 계량기는 기기 안에 키를 둡니다.
@@ -382,7 +466,7 @@ SlashRecord ["slash", asset, index] init → 같은 실적은 두 번 몰수 불
 - **계정 서버** (`server/index.ts`): `PIER_CLUSTER=devnet`이면 devnet, 공개 RPC가 막히면 `PIER_RPC_URL`로 다른 RPC 사용.
 - **아이폰 앱** (`ios/`): SwiftUI, Swift Charts. `/api/state`를 디코드하고 `/api/<명령>`을 부릅니다. XCUITest 3개가 실제 청약·정산 거래를 보내며 확인합니다.
 
-## 16. 빌드와 배포
+## 17. 빌드와 배포
 
 | 항목 | 내용 |
 |---|---|
@@ -395,7 +479,7 @@ SlashRecord ["slash", asset, index] init → 같은 실적은 두 번 몰수 불
 
 자세한 명령은 [DEPLOY.md](DEPLOY.md)에 있습니다.
 
-## 17. 보안 모델과 한계
+## 18. 보안 모델과 한계
 
 **코드가 막는 것**: 미승인 계좌 보유, 직접 전송, 한도 초과, 기간 밖 행위, 이중 배정·정산·몰수·소각, 계량기 서명 위조·변조, 검증기관 한 곳의 단독 판정, 다른 상품 계정 끼워 넣기(시드·소유자·민트 확인), 산술 넘침.
 
@@ -412,7 +496,7 @@ SlashRecord ["slash", asset, index] init → 같은 실적은 두 번 몰수 불
 
 **데모에서 실제가 아닌 것**: 설비와 선박, 계량값과 항차 기록, 서류 내용, 테스트 원화, 기관·계량기 키. 태양광 일사량과 탄소 계수는 실제 자료입니다.
 
-## 18. 점검 86개
+## 19. 점검 86개
 
 `npm run test:local`은 깨끗한 로컬 노드를 띄우고 전체 흐름을 처음부터 돌리며 86개 항목을 확인합니다(`scripts/e2e.ts`). 대부분은 막혀야 할 것이 실제로 막히는지입니다.
 

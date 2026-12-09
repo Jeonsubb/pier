@@ -31,6 +31,18 @@
 
 ![전체 구성](docs/diagrams/architecture.png)
 
+## Solana devnet에서 돌아가는 방식
+
+![devnet에서 거래 한 건이 처리되는 순서](docs/diagrams/devnet-lifecycle.png)
+
+- 웹은 서버 없이 브라우저가 거래를 만들고 데모 키로 서명해 공개 RPC(`api.devnet.solana.com`)로 보냅니다. RPC는 거래를 지금 차례의 리더 검증인에게 넘기고, 리더가 약 0.4초 슬롯 안에 실행합니다.
+- Pier 프로그램은 BPF Upgradeable Loader가 관리하는 업그레이드 가능 프로그램입니다. 코드(SBPF v3, 671,416바이트)는 ProgramData 계정에 있고, 업그레이드해도 주소와 모든 상품·투자자 계정은 그대로입니다.
+- 한 거래 안의 명령은 전부 성공하거나 전부 취소됩니다. 매수 한 건에서 대금(SPL Token)과 수익권(Token-2022)이 함께 움직이는 이유입니다.
+- 화면은 confirmed(검증인 지분 2/3 투표, 보통 1초 안팎)를 기준으로 확정을 보고, 계정을 다시 읽어 갱신합니다.
+- 실제 devnet 거래의 수수료는 서명 하나당 5,000 lamports, 연산량은 가장 무거운 매수도 67,297 CU였습니다. 측정값과 거래 링크는 [기술 문서 2장](docs/TECHNICAL.md#2-solana-devnet에서-실제로-돌아가는-방식)에 있습니다.
+
+![거래 하나 안에서 일어나는 일](docs/diagrams/devnet-transaction.png)
+
 ## Solana에서 토큰화하는 방식
 
 ![수익권 토큰 설계](docs/diagrams/token.png)
