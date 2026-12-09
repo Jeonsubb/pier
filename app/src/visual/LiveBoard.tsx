@@ -372,10 +372,6 @@ export function LiveBoard() {
           <LogoMark size={30} scale={false} />
           <div>
             <h1>Pier 부산</h1>
-            <p>
-              <span className={`live-dot ${state ? "on" : ""}`} />
-              {state?.network ?? "연결하는 중"} · {loading ? "읽는 중" : updatedAt ? `${timeOfDay(updatedAt)} 기준` : ""}
-            </p>
           </div>
         </div>
         <div className="lb-counters">
