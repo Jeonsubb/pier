@@ -72,14 +72,15 @@
 실적 데이터는 돈을 받는 쪽이 냅니다. 그래서 세 겹으로 확인하고, 걸리면 운용사가 돈을 잃게 했습니다. 아래는 프로그램 안에서 실적 하나가 거치는 상태입니다.
 
 ```mermaid
+%%{init: {"flowchart": {"rankSpacing": 36, "nodeSpacing": 28}}}%%
 flowchart TD
   A["실적 제출<br/>계량기 서명 대조"] --> B["기준값 대조<br/>검증기관 2곳"]
-  B -->|"편차가 허용 범위 안"| V["검증 통과"]
+  B -->|"허용 범위 안"| V["검증 통과"]
   B -->|"범위 밖"| F["확인 필요"]
   F -->|"2곳 서명으로 정정"| V
   F -->|"2곳 서명으로 반려"| R["반려"]
   V --> S["정산과 배당"]
-  R --> K["운용사 보증금 몰수<br/>투자자에게 지급"]
+  R --> K["보증금 몰수<br/>투자자에게 지급"]
   V -.->|"정정된 과다 보고"| K
 ```
 
@@ -96,11 +97,12 @@ flowchart TD
 ## 구조
 
 ```mermaid
+%%{init: {"flowchart": {"rankSpacing": 36, "nodeSpacing": 28}}}%%
 flowchart TD
   WEB["웹, 관제 화면<br/>React · Pages"] --> API["api.ts + SDK<br/>거래 생성과 서명"]
   IOS["아이폰 앱<br/>SwiftUI"] --> SRV["계정 서버<br/>대신 서명"]
   SRV --> API
-  API -->|"devnet RPC"| PRG["Pier 프로그램<br/>Anchor · Token-2022"]
+  API -->|"devnet RPC"| PRG["Pier 프로그램<br/>Anchor · Rust"]
   API --> ADP["기준값 계산<br/>adapters"]
   ADP --> MET["Open-Meteo<br/>일사량"]
   PRG -.->|"해시만 기록"| FILES["원본 자료<br/>계량 · 근거 · 서류"]
