@@ -1,21 +1,18 @@
 <div align="center">
 
-<img src="docs/images/logo.png" width="72" alt="Pier 로고">
+<img src="docs/images/logo.png" width="64" alt="Pier 로고">
 
 # Pier
 
 **검증을 통과한 실적만큼만 배당되는 부산 실물자산 토큰증권**
 
-부산 블록체인 해커톤 2026 · Track 1 Busan RWA · 팀 동백
+<a href="https://jeonsubb.github.io/pier"><b>라이브 데모</b></a> · <a href="https://jeonsubb.github.io/pier/#/live">부산 관제 화면</a> · <a href="https://youtu.be/am-QKzEpXBY">데모 영상</a> · <a href="https://youtu.be/nnQlyW3etq8">피칭 영상</a> · <a href="docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf">소개서 PDF</a> · <a href="docs/TECHNICAL.md">기술 문서</a>
 
-<a href="https://jeonsubb.github.io/pier"><img src="https://img.shields.io/badge/%EB%9D%BC%EC%9D%B4%EB%B8%8C_%EB%8D%B0%EB%AA%A8-1b4094?style=flat&logo=solana&logoColor=white" alt="라이브 데모"></a>
-<a href="https://jeonsubb.github.io/pier/#/live"><img src="https://img.shields.io/badge/%EB%B6%80%EC%82%B0_%EA%B4%80%EC%A0%9C_%ED%99%94%EB%A9%B4-3b86c9?style=flat&logo=googlemaps&logoColor=white" alt="부산 관제 화면"></a>
-<a href="https://youtu.be/am-QKzEpXBY"><img src="https://img.shields.io/badge/%EB%8D%B0%EB%AA%A8_%EC%98%81%EC%83%81-d12e7c?style=flat&logo=youtube&logoColor=white" alt="데모 영상"></a>
-<a href="https://youtu.be/nnQlyW3etq8"><img src="https://img.shields.io/badge/%ED%94%BC%EC%B9%AD_%EC%98%81%EC%83%81-d12e7c?style=flat&logo=youtube&logoColor=white" alt="피칭 영상"></a>
-<a href="docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf"><img src="https://img.shields.io/badge/%EC%86%8C%EA%B0%9C%EC%84%9C_PDF-5b2083?style=flat&logo=adobeacrobatreader&logoColor=white" alt="소개서 PDF"></a>
-<a href="docs/TECHNICAL.md"><img src="https://img.shields.io/badge/%EA%B8%B0%EC%88%A0_%EB%AC%B8%EC%84%9C-161c3d?style=flat&logo=readthedocs&logoColor=white" alt="기술 문서"></a>
-
-<img src="https://img.shields.io/badge/Solana_devnet-9945FF?style=flat-square&logo=solana&logoColor=white" alt="Solana devnet"> <img src="https://img.shields.io/badge/Anchor_%C2%B7_Rust-000000?style=flat-square&logo=rust&logoColor=white" alt="Anchor · Rust"> <img src="https://img.shields.io/badge/Token--2022-1b4094?style=flat-square" alt="Token-2022"> <img src="https://img.shields.io/badge/React_%C2%B7_Vite-087ea4?style=flat-square&logo=react&logoColor=white" alt="React · Vite"> <img src="https://img.shields.io/badge/SwiftUI_%C2%B7_iOS_26-F05138?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI · iOS 26"> <img src="https://img.shields.io/badge/%EB%AA%85%EB%A0%B9_26%EA%B0%9C-3b86c9?style=flat-square" alt="명령 26개"> <img src="https://img.shields.io/badge/%EC%A0%90%EA%B2%80_86%EA%B0%9C_%ED%86%B5%EA%B3%BC-2f855a?style=flat-square" alt="점검 86개 통과">
+<img src="https://img.shields.io/badge/%EB%B6%80%EC%82%B0_%EB%B8%94%EB%A1%9D%EC%B2%B4%EC%9D%B8_%ED%95%B4%EC%BB%A4%ED%86%A4_2026-Track_1_Busan_RWA-1b4094?style=flat-square" alt="부산 블록체인 해커톤 2026 Track 1 Busan RWA">
+<img src="https://img.shields.io/badge/Solana-devnet-3b86c9?style=flat-square&logo=solana&logoColor=white" alt="Solana devnet">
+<img src="https://img.shields.io/badge/Anchor-Token--2022-3b86c9?style=flat-square&logo=rust&logoColor=white" alt="Anchor Token-2022">
+<img src="https://img.shields.io/badge/%EC%9B%B9-React_%C2%B7_Vite-3b86c9?style=flat-square&logo=react&logoColor=white" alt="웹 React Vite">
+<img src="https://img.shields.io/badge/iOS-SwiftUI-3b86c9?style=flat-square&logo=swift&logoColor=white" alt="iOS SwiftUI">
 
 </div>
 
@@ -23,61 +20,13 @@
 
 <img src="docs/images/live.jpg" alt="부산 관제 화면">
 
-<p align="center"><sub>발표용 부산 관제 화면. 솔라나 devnet의 기록을 그대로 읽어 정산액, 투자자 배당, 검증 통과율, 탄소감축량을 보여 줍니다.</sub></p>
+<p align="center"><sub>발표용 부산 관제 화면. 솔라나 devnet의 기록을 그대로 읽어 정산액, 투자자 배당, 검증 통과율, 탄소감축량을 보여 줍니다. 숫자는 모의 실적에서 나온 값입니다.</sub></p>
 
 <br>
 
-<table>
-<tr>
-<td width="33%" valign="top">
+부산의 탄소감축 설비에서 나오는 수익을 1좌 1만 원 단위 토큰으로 나눠 파는 서비스입니다. 체험판에는 미음산단 물류창고 지붕 태양광과 벌크선 풍력 보조 추진 장치, 두 상품이 운용 중이고 청약과 심사 단계의 상품이 하나씩 더 있습니다.
 
-### 무엇을 파나
-
-부산 탄소감축 설비의 수익권을 1좌 1만 원 단위 토큰으로 나눕니다. 지금은 산단 물류창고 지붕 태양광과 부산항 선박의 연료절감 장치, 두 가지가 들어 있습니다.
-
-</td>
-<td width="33%" valign="top">
-
-### 무엇이 다른가
-
-배당의 근거인 실적을 그대로 믿지 않습니다. 계량기 서명, 설비와 무관한 자료로 다시 계산한 기준값, 검증기관 3곳 중 2곳을 모두 통과해야 돈이 나갑니다.
-
-</td>
-<td width="33%" valign="top">
-
-### 어떻게 만들었나
-
-토큰증권 발행 절차(신고, 심사, 청약, 배정, 매매, 상환)를 솔라나 프로그램 명령 26개로 옮겼습니다. 운영자의 재량이 아니라 코드가 규칙을 강제합니다.
-
-</td>
-</tr>
-</table>
-
-<br>
-
-## 목차
-
-[어떻게 믿나](#어떻게-믿나) · [화면](#화면) · [아키텍처](#아키텍처) · [Solana devnet에서 돌아가는 방식](#solana-devnet에서-돌아가는-방식) · [토큰화 방식](#토큰화-방식) · [한 상품의 일생](#한-상품의-일생) · [직접 써 보기](#직접-써-보기) · [문서](#문서) · [실제가 아닌 것](#데모에서-실제가-아닌-것) · [팀](#팀)
-
-<br>
-
-## 어떻게 믿나
-
-실적 데이터는 돈을 받는 쪽이 냅니다. 그래서 세 겹으로 확인하고, 걸리면 운용사가 돈을 잃게 했습니다.
-
-<img src="docs/diagrams/verification.png" alt="실적 검증 흐름">
-
-| | 확인하는 것 | 막는 경우 |
-|:--|:--|:--|
-| **① 계량기 서명** | 설비 계량기의 기기 키(Ed25519)가 자산, 기간, 실적, 원본 해시에 서명했는지 | 서명이 없거나, 다른 키이거나, 서명 뒤 값이 바뀐 실적 |
-| **② 독립 기준값** | 태양광은 그날 그 자리의 시간별 일사량(Open-Meteo), 선박은 항차 거리와 속력으로 다시 계산한 값과의 편차 | 편차가 허용 범위(태양광 10%, 선박 25%)를 넘는 실적 |
-| **③ 검증기관 2/3** | 기준값을 검증기관 2곳이 따로 냈는지, 정정과 반려에 2곳이 함께 서명했는지 | 한 곳만의 판단으로 확정하거나 고치는 것 |
-| **운용사 보증금** | 정산 때마다 운용사 몫의 절반을 금고에 적립 | 부풀린 만큼(정정 수익 × 편차, 잔액 한도)을 투자자에게 지급 |
-
-> [!NOTE]
-> **devnet에서 실제로 걸린 사례**: 11월 27일 태양광 실적이 1,959.98 kWh로 보고됐지만 검증기관 2곳의 기준값은 모두 1,318 kWh였습니다(편차 48.7%). 기준값으로 고쳐 승인된 뒤 부풀린 만큼인 102,698원을 물려야 했고, 그때 보증금 잔액 40,026원이 투자자에게 넘어갔습니다. [거래 보기](https://explorer.solana.com/tx/2qT75chexPehg1wXw2AvvqkT4XdFzJe7RNma99JYcwqNXg7a6nWad6jCUEouQqxBPRQ36YbG7LnSfseVGKDWLsjr?cluster=devnet)
-
-<br>
+배당의 근거인 실적은 돈을 받는 쪽이 내는 숫자라서 그대로 믿지 않습니다. 계량기 서명, 설비와 무관한 자료로 다시 계산한 기준값, 검증기관 3곳 중 2곳의 확인을 모두 통과한 실적만 정산되고, 부풀린 실적이 걸리면 운용사 보증금이 투자자에게 넘어갑니다. 신고부터 청약, 배정, 매매, 상환까지의 발행 절차는 솔라나 프로그램 명령 26개로 옮겨, 운영자의 재량이 아니라 코드가 규칙을 강제합니다.
 
 ## 화면
 
@@ -97,18 +46,65 @@
 </table>
 
 <details>
-<summary><b>데스크톱 화면 보기</b></summary>
+<summary><b>데스크톱 화면</b></summary>
 <br>
 <img src="docs/images/desktop-home.jpg" alt="데스크톱 홈">
 </details>
 
+<details>
+<summary><b>아이폰 앱 (SwiftUI, 시뮬레이터)</b></summary>
+<br>
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/screenshots/home.jpg" alt="아이폰 홈"><br><sub>홈</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/product.jpg" alt="아이폰 상품"><br><sub>상품</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/verify-scene.jpg" alt="아이폰 검증 장면"><br><sub>검증 장면</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/dark-home.jpg" alt="아이폰 다크 모드"><br><sub>다크 모드</sub></td>
+  </tr>
+</table>
+<sub>앱 색을 부산 시 색으로 바꾸기 전에 찍은 화면이라 지금 앱과 색이 다릅니다.</sub>
+</details>
+
 웹 화면은 [라이브 데모](https://jeonsubb.github.io/pier)에서 그대로 눌러 볼 수 있고, 같은 데이터를 보는 아이폰 앱(SwiftUI)도 저장소에 들어 있습니다. 전체 화면은 [화면 모음](docs/SCREENS.md)에 있습니다.
 
-<br>
+## 어떻게 믿나
 
-## 아키텍처
+실적 데이터는 돈을 받는 쪽이 냅니다. 그래서 세 겹으로 확인하고, 걸리면 운용사가 돈을 잃게 했습니다. 아래는 프로그램 안에서 실적 하나가 거치는 상태입니다.
 
-<img src="docs/diagrams/architecture.png" alt="Pier 아키텍처">
+```mermaid
+flowchart LR
+  A["실적 제출<br/>계량기 서명 대조"] --> B{"검증기관 2곳 기준값<br/>중앙값과 편차"}
+  B -->|"허용 범위 안"| V["검증 통과"]
+  B -->|"범위 밖"| F["확인 필요"]
+  F -->|"2곳 서명으로 정정"| V
+  F -->|"2곳 서명으로 반려"| R["반려"]
+  V --> S["정산과 배당"]
+  R --> K["운용사 보증금 몰수<br/>투자자에게 지급"]
+  V -.->|"정정된 과다 보고"| K
+```
+
+| | 확인하는 것 | 막는 경우 |
+|:--|:--|:--|
+| **① 계량기 서명** | 설비 계량기의 기기 키(Ed25519)가 자산, 기간, 실적, 원본 해시에 서명했는지 | 서명이 없거나, 다른 키이거나, 서명 뒤 값이 바뀐 실적 |
+| **② 독립 기준값** | 태양광은 그날 그 자리의 시간별 일사량(Open-Meteo), 선박은 항차 거리와 속력으로 다시 계산한 값과의 편차 | 편차가 허용 범위(태양광 10%, 선박 25%)를 넘는 실적 |
+| **③ 검증기관 2/3** | 기준값을 검증기관 2곳이 따로 냈는지, 정정과 반려에 2곳이 함께 서명했는지 | 한 곳만의 판단으로 확정하거나 고치는 것 |
+| **운용사 보증금** | 정산 때마다 운용사 몫의 절반을 금고에 적립 | 부풀린 만큼(정정 수익 × 편차, 잔액 한도)을 투자자에게 지급 |
+
+> [!NOTE]
+> **devnet에서 실제로 걸린 사례**: 11월 27일 태양광 실적이 1,959.98 kWh로 보고됐지만 검증기관 2곳의 기준값은 모두 1,318 kWh였습니다(편차 48.7%). 기준값으로 고쳐 승인된 뒤 부풀린 만큼인 102,698원을 물려야 했고, 그때 보증금 잔액 40,026원이 투자자에게 넘어갔습니다. [거래 보기](https://explorer.solana.com/tx/2qT75chexPehg1wXw2AvvqkT4XdFzJe7RNma99JYcwqNXg7a6nWad6jCUEouQqxBPRQ36YbG7LnSfseVGKDWLsjr?cluster=devnet)
+
+## 구조
+
+```mermaid
+flowchart LR
+  WEB["웹 · 부산 관제 화면<br/>React, GitHub Pages"] --> API["app/src/api.ts + SDK<br/>거래 생성과 서명"]
+  IOS["아이폰 앱<br/>SwiftUI"] --> SRV["계정 서버<br/>Node, 대신 서명"]
+  SRV --> API
+  API --> ADP["기준값 계산<br/>adapters"]
+  ADP --> MET["Open-Meteo<br/>일사량"]
+  API -->|"devnet RPC"| PRG["Pier 프로그램<br/>Anchor, Token-2022"]
+  PRG -.->|"SHA-256 해시만 기록"| FILES["원본 자료<br/>계량, 검증 근거, 서류"]
+```
 
 - **체인이 곧 백엔드**: 발행, 청약, 정산, 몰수의 규칙과 기록이 모두 Pier 프로그램 계정에 있습니다. 그래서 웹은 GitHub Pages의 정적 파일만으로 동작합니다.
 - **웹은 브라우저가 직접 서명**합니다. 키를 갖지 않는 아이폰 앱만 같은 코드(`app/src/api.ts`)를 실행하는 계정 서버를 거칩니다.
@@ -130,36 +126,7 @@ docs            기술 문서, 도식, 소개서, 화면
 
 </details>
 
-<br>
-
-## Solana devnet에서 돌아가는 방식
-
-<img src="docs/diagrams/devnet-lifecycle.png" alt="devnet에서 거래 한 건이 처리되는 순서">
-
-1. 브라우저가 거래를 만들고 데모 키로 서명해 공개 RPC(`api.devnet.solana.com`)로 보냅니다.
-2. RPC는 거래를 지금 차례의 리더 검증인에게 넘기고, 리더가 약 0.4초 슬롯 안에 Pier 프로그램을 실행합니다.
-3. 한 거래 안의 명령은 전부 성공하거나 전부 취소됩니다. 매수 한 건에서 대금(SPL Token)과 수익권(Token-2022)이 함께 움직이는 이유입니다.
-4. 화면은 confirmed(검증인 지분 2/3 투표, 보통 1초 안팎)를 확인한 뒤 계정을 다시 읽고, 거래 로그의 이벤트로 활동 기록을 만듭니다.
-
-| 실제 devnet 거래 (12월 9일) | 연산량 | 수수료 | 거래 |
-|:--|--:|--:|:--|
-| 실적 제출 `submit_report` (Ed25519 검증 포함) | 26,233 CU | 10,000 lamports | [보기](https://explorer.solana.com/tx/66QWX4Gt7ic8pcg3jZDzGtpsShRrCD1xt7SvrsaoGCfna5FPLHpsNL2m27j41gTddyYRvMzQsprxPYBxhDatvzz8?cluster=devnet) |
-| 정산 `settle_report` | 41,770 CU | 5,000 lamports | [보기](https://explorer.solana.com/tx/4DeQWM2wjfadgmj5SpC7GDCVUzRUKA9SknvuGeArM2EgHfFaP5H1ccXV92HuY7QMLNw156kFUwkQvCJyAEy2TSCc?cluster=devnet) |
-| 매수 `buy_listing` (대금 + 수익권 동시결제) | 67,297 CU | 5,000 lamports | [보기](https://explorer.solana.com/tx/rqy9vLPVrTvkK3LT3hzWibsSokkMi44rsk6gKJHdCgxBCJZQSseMPTEu1C3dvrUVf4LpYBt4tMeAVWY7rw69Vsv?cluster=devnet) |
-
-<details>
-<summary><b>거래 하나 안에서 일어나는 일 (실적 제출)</b></summary>
-<br>
-<img src="docs/diagrams/devnet-transaction.png" alt="거래 하나 안에서 일어나는 일">
-
-실적 제출 거래에는 런타임 내장 Ed25519 서명 검증 명령과 Pier `submit_report`가 함께 들어갑니다. Pier는 명령어 시스템 변수로 바로 앞 명령을 읽어, 계량기 공개키와 101바이트 메시지가 제출값과 같은지 대조합니다. 프로그램 계정 구조, 비용, 공개 RPC 제한, 메인넷과의 차이는 [기술 문서 2장](docs/TECHNICAL.md#2-solana-devnet에서-실제로-돌아가는-방식)에 있습니다.
-</details>
-
-<br>
-
 ## 토큰화 방식
-
-<img src="docs/diagrams/token.png" alt="수익권 토큰 설계">
 
 | | |
 |:--|:--|
@@ -170,11 +137,9 @@ docs            기술 문서, 도식, 소개서, 화면
 | **이동** | Pier 명령 안에서만. 자격, 1인 한도, 처분제한, 주문 수량을 확인한 뒤 해동 → `transfer_checked` → 재동결 |
 | **돈** | 청약금, 배당, 보증금은 Asset PDA가 가진 금고 세 개에. 배당은 1좌당 누적값 하나로 계산 |
 
+<details>
+<summary><b>한 상품의 일생 (서류 등록부터 만기 상환까지)</b></summary>
 <br>
-
-## 한 상품의 일생
-
-<img src="docs/diagrams/issuance.png" alt="발행 절차">
 
 | 단계 | 누가 | 무슨 일이 일어나나 |
 |:--|:--|:--|
@@ -186,8 +151,29 @@ docs            기술 문서, 도식, 소개서, 화면
 | 6. 만기 상환 | 발행인 | 마지막 금액을 좌수대로 나누고 소각. 남은 보증금은 이때 운용사에게 |
 
 발행, 보유 자격, 배당 계산은 모든 자산이 같은 규칙을 씁니다. 자산마다 다른 것은 "실적을 무엇과 대조하느냐" 하나라서, 새 유형(예: 광안리 요트 투어)은 대조 계산(`adapters`)만 더하면 됩니다.
+</details>
 
+## devnet에서 잰 값
+
+프로그램은 솔라나 devnet [`FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3`](https://explorer.solana.com/address/FwWBN81X4shn1wL43XVMTetPEB1j8mQUqH1UPJbbKNU3?cluster=devnet)에 배포돼 있습니다.
+
+| 실제 devnet 거래 (12월 9일) | 연산량 | 수수료 | 거래 |
+|:--|--:|--:|:--|
+| 실적 제출 `submit_report` (Ed25519 검증 포함) | 26,233 CU | 10,000 lamports | [보기](https://explorer.solana.com/tx/66QWX4Gt7ic8pcg3jZDzGtpsShRrCD1xt7SvrsaoGCfna5FPLHpsNL2m27j41gTddyYRvMzQsprxPYBxhDatvzz8?cluster=devnet) |
+| 정산 `settle_report` | 41,770 CU | 5,000 lamports | [보기](https://explorer.solana.com/tx/4DeQWM2wjfadgmj5SpC7GDCVUzRUKA9SknvuGeArM2EgHfFaP5H1ccXV92HuY7QMLNw156kFUwkQvCJyAEy2TSCc?cluster=devnet) |
+| 매수 `buy_listing` (대금 + 수익권 동시결제) | 67,297 CU | 5,000 lamports | [보기](https://explorer.solana.com/tx/rqy9vLPVrTvkK3LT3hzWibsSokkMi44rsk6gKJHdCgxBCJZQSseMPTEu1C3dvrUVf4LpYBt4tMeAVWY7rw69Vsv?cluster=devnet) |
+
+<details>
+<summary><b>거래 한 건이 처리되는 순서</b></summary>
 <br>
+
+1. 브라우저가 거래를 만들고 데모 키로 서명해 공개 RPC(`api.devnet.solana.com`)로 보냅니다.
+2. RPC는 거래를 지금 차례의 리더 검증인에게 넘기고, 리더가 약 0.4초 슬롯 안에 Pier 프로그램을 실행합니다.
+3. 한 거래 안의 명령은 전부 성공하거나 전부 취소됩니다. 매수 한 건에서 대금(SPL Token)과 수익권(Token-2022)이 함께 움직이는 이유입니다.
+4. 화면은 confirmed(검증인 지분 2/3 투표, 보통 1초 안팎)를 확인한 뒤 계정을 다시 읽고, 거래 로그의 이벤트로 활동 기록을 만듭니다.
+
+실적 제출 거래에는 런타임 내장 Ed25519 서명 검증 명령과 Pier `submit_report`가 함께 들어갑니다. Pier는 명령어 시스템 변수로 바로 앞 명령을 읽어, 계량기 공개키와 101바이트 메시지가 제출값과 같은지 대조합니다. 프로그램 계정 구조, 비용, 공개 RPC 제한, 메인넷과의 차이는 [기술 문서 2장](docs/TECHNICAL.md#2-solana-devnet에서-실제로-돌아가는-방식)에 있습니다.
+</details>
 
 ## 직접 써 보기
 
@@ -214,8 +200,6 @@ npm run test:local           # 깨끗한 노드에서 전체 흐름 86개 항목
 점검은 정상 흐름과 함께 막혀야 할 경우가 실제로 막히는지 봅니다. 심사 전 청약, 미승인 지갑의 이전, 서명 뒤 바뀐 실적, 검증기관 1곳만의 정산, 프로그램을 거치지 않은 직접 전송, 깨끗한 실적의 보증금 청구 같은 것들입니다. devnet 빌드와 업그레이드는 [빌드와 배포](docs/DEPLOY.md)에 있습니다.
 </details>
 
-<br>
-
 ## 문서
 
 | 문서 | 내용 |
@@ -226,8 +210,6 @@ npm run test:local           # 깨끗한 노드에서 전체 흐름 86개 항목
 | [소개서 PDF](docs/Pier_%EC%86%8C%EA%B0%9C%EC%84%9C.pdf) | 발표 장표 60쪽, 부록 포함 |
 | [서비스 설명서](https://jeonsubb.github.io/pier/guide.html) | 도식과 계산기가 든 한 장짜리 설명서 |
 | [화면 모음](docs/SCREENS.md) | 웹과 아이폰 화면 |
-
-<br>
 
 ## 데모에서 실제가 아닌 것
 
@@ -253,8 +235,6 @@ npm run test:local           # 깨끗한 노드에서 전체 흐름 86개 항목
   - [로터 세일을 단 선박](https://commons.wikimedia.org/wiki/File:Norsepower_rotor_sails_modern_version_of_flettner_rotor.jpg), Wilsca, CC BY-SA 4.0
 </details>
 
-<br>
-
 ## 팀
 
 <table>
@@ -262,10 +242,10 @@ npm run test:local           # 깨끗한 노드에서 전체 흐름 86개 항목
 <td width="120" align="center"><img src="docs/images/dongbaek.png" width="90" alt="동백이"></td>
 <td>
 
-**팀 동백** · 부산대학교 정보컴퓨터공학부
+**팀 동백** · 부산대학교 정보컴퓨터공학부<br>
 전동훈, 이영민, 권윤재, 임도균
 
-서비스 안내를 맡은 캐릭터 동백이는 부산의 시화 동백에서 따왔습니다.
+부산 블록체인 해커톤 2026 Track 1 (Busan RWA) 출품작입니다. 서비스 안내를 맡은 캐릭터 동백이는 부산의 시화 동백에서 따왔습니다.
 
 </td>
 </tr>
